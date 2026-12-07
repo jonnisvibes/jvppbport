@@ -14,9 +14,10 @@ The program takes what it needs from the ROM and keeps it in its data folder.
 Fan project, not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK
 or The Pokémon Company.
 
-> **New in 0.3.0:** portable mode and a wallpaper on Windows, a Back button
-> that closes the app and steadier flipper buttons on Android, and cleaned up
-> F12 debug data. See [CHANGELOG.md](CHANGELOG.md) for everything.
+> **New in 0.4.0:** music and sound effects volume in Options, support for
+> the new Steam Controller (2026), and the pause menu's SAVE / CANCEL now
+> answer taps and clicks during every animation. See
+> [CHANGELOG.md](CHANGELOG.md) for everything.
 
 ## Features
 
@@ -25,11 +26,13 @@ or The Pokémon Company.
 * Plays 1:1 with the original: the game's code is functionally the same as the
   original's, and the ball physics and sound match the GBA frame for frame
   (checked against mGBA) at SLOW and NORMAL speed.
-* Windows: keyboard, mouse and game controllers, all keys configurable in Options.
+* Windows: keyboard, mouse and game controllers (including the 2026 Steam
+  Controller, untested), all keys configurable in Options.
 * Android: on-screen flipper buttons or touch zones, swipe to tilt, and
   controller support.
 * Rumble on controllers (and the phone's vibration on Android) through the
   game's own Game Boy Player rumble (Options → RUMBLE).
+* Music and sound effects volume, each from off to 10 (Options → SOUND).
 * Optional LCD / GBA screen filters, whole-number scaling and, on Windows, Tate
   mode for a monitor turned on its side (Options → SCREEN).
 * Saves are real GBA saves: your save works in an emulator and the other way round.
@@ -320,7 +323,7 @@ don't take questions about this port to them.
 
 * [pret/pokepinballrs](https://github.com/pret/pokepinballrs): the
   decompilation this port is built on.
-* [SDL2](https://www.libsdl.org/): window, input, sound and controllers.
+* [SDL3](https://www.libsdl.org/): window, input, sound and controllers.
 * [stb_image](https://github.com/nothings/stb) by Sean Barrett: reads the
   wallpaper picture (Windows).
 * Pokefan531: the measured GBA screen colors used by the GBA filter.

@@ -24,7 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "jvppbport.h"
 
 #define TRUE 1
@@ -42,11 +42,11 @@
 #define PAD_RT PORT_PAD_RT
 #define PAD_LB_RB PORT_PAD_LB_RB
 #define PAD_CODE_COUNT PORT_PAD_CODE_COUNT
-SDL_COMPILE_TIME_ASSERT(pad_codes, PORT_PAD_LX_NEG == SDL_CONTROLLER_BUTTON_MAX && PORT_PAD_CODE_COUNT <= PORT_PAD_CODES);
-SDL_COMPILE_TIME_ASSERT(pad_base, PORT_PAD_BASE == SDL_NUM_SCANCODES);
+SDL_COMPILE_TIME_ASSERT(pad_codes, PORT_PAD_LX_NEG == SDL_GAMEPAD_BUTTON_COUNT && PORT_PAD_CODE_COUNT <= PORT_PAD_CODES);
+SDL_COMPILE_TIME_ASSERT(pad_base, PORT_PAD_BASE == SDL_SCANCODE_COUNT);
 
-static SDL_GameController *sPads[MAX_PADS];
-static SDL_GameController *sLastPad;  // the one last pressed (its button names are shown)
+static SDL_Gamepad *sPads[MAX_PADS];
+static SDL_Gamepad *sLastPad;  // the one last pressed (its button names are shown)
 static int sReady;
 
 void PortPadInit(void)
@@ -56,22 +56,22 @@ void PortPadInit(void)
     // SDL's controller code uses.
     if (gPortForkedCopy || getenv("JVPPBPORT_TABLEDUMP"))
         return;
-    // Face buttons by place (SDL's A = the bottom one, B = the right one),
-    // also on Nintendo pads, whose letters are swapped (see PortPadCodeLabel).
-    SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
-    SDL_SetHint(SDL_HINT_DIRECTINPUT_ENABLED, PortSettingGetInt("Controls", "DirectInput", 0) ? "1" : "0");
-    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0)
+    // (SDL3 names face buttons by place: SOUTH = the bottom one, EAST = the
+    // right one, also on Nintendo pads, whose letters are swapped; see
+    // PortPadCodeLabel.)
+    SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, PortSettingGetInt("Controls", "DirectInput", 0) ? "1" : "0");
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
         fprintf(stderr, "JVPPBPort: no game controller support: %s\n", SDL_GetError());
     else
         sReady = TRUE;
 }
 
-static void Open(int index)
+static void Open(SDL_JoystickID id)
 {
-    SDL_GameController *pad;
+    SDL_Gamepad *pad;
     int i;
 
-    if (!SDL_IsGameController(index) || !(pad = SDL_GameControllerOpen(index)))
+    if (!SDL_IsGamepad(id) || !(pad = SDL_OpenGamepad(id)))
         return;
     for (i = 0; i < MAX_PADS; i++)
     {
@@ -83,29 +83,29 @@ static void Open(int index)
         if (!sPads[i])
         {
             sPads[i] = pad;
-            fprintf(stderr, "JVPPBPort: controller connected: %s\n", SDL_GameControllerName(pad));
+            fprintf(stderr, "JVPPBPort: controller connected: %s\n", SDL_GetGamepadName(pad));
             return;
         }
     }
-    SDL_GameControllerClose(pad);
+    SDL_CloseGamepad(pad);
 }
 
 void PortPadEvent(const SDL_Event *event)
 {
     int i;
 
-    if (event->type == SDL_CONTROLLERDEVICEADDED)
-        Open(event->cdevice.which);
-    else if (event->type == SDL_CONTROLLERDEVICEREMOVED)
+    if (event->type == SDL_EVENT_GAMEPAD_ADDED)
+        Open(event->gdevice.which);
+    else if (event->type == SDL_EVENT_GAMEPAD_REMOVED)
     {
         for (i = 0; i < MAX_PADS; i++)
         {
-            if (sPads[i] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(sPads[i])) == event->cdevice.which)
+            if (sPads[i] && SDL_GetGamepadID(sPads[i]) == event->gdevice.which)
             {
                 fprintf(stderr, "JVPPBPort: controller disconnected\n");
                 if (sLastPad == sPads[i])
                     sLastPad = NULL;
-                SDL_GameControllerClose(sPads[i]);
+                SDL_CloseGamepad(sPads[i]);
                 sPads[i] = NULL;
             }
         }
@@ -131,8 +131,8 @@ static int AxisHeld(int value, int wasHeld)
 // something was newly pressed.
 int PortPadRead(uint8_t *held)
 {
-    static const SDL_GameControllerAxis sticks[4] = {
-        SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY,
+    static const SDL_GamepadAxis sticks[4] = {
+        SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY,
     };
     uint8_t now[PORT_PAD_CODES];
     int i, code, pressed = FALSE;
@@ -140,14 +140,14 @@ int PortPadRead(uint8_t *held)
     memset(now, 0, sizeof(now));
     for (i = 0; i < MAX_PADS; i++)
     {
-        SDL_GameController *pad = sPads[i];
+        SDL_Gamepad *pad = sPads[i];
         int newHere = FALSE;
 
         if (!pad)
             continue;
-        for (code = 0; code < SDL_CONTROLLER_BUTTON_MAX; code++)
+        for (code = 0; code < SDL_GAMEPAD_BUTTON_COUNT; code++)
         {
-            if (SDL_GameControllerGetButton(pad, code))
+            if (SDL_GetGamepadButton(pad, code))
             {
                 now[code] = TRUE;
                 newHere |= !held[code];
@@ -155,7 +155,7 @@ int PortPadRead(uint8_t *held)
         }
         for (code = 0; code < 4; code++)
         {
-            int v = SDL_GameControllerGetAxis(pad, sticks[code]);
+            int v = SDL_GetGamepadAxis(pad, sticks[code]);
             int neg = PAD_LX_NEG + code * 2, pos = neg + 1;
 
             if (AxisHeld(-v, held[neg]))
@@ -163,15 +163,15 @@ int PortPadRead(uint8_t *held)
             if (AxisHeld(v, held[pos]))
                 now[pos] = TRUE, newHere |= !held[pos];
         }
-        if (AxisHeld(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT), held[PAD_LT]))
+        if (AxisHeld(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER), held[PAD_LT]))
             now[PAD_LT] = TRUE, newHere |= !held[PAD_LT];
-        if (AxisHeld(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT), held[PAD_RT]))
+        if (AxisHeld(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), held[PAD_RT]))
             now[PAD_RT] = TRUE, newHere |= !held[PAD_RT];
         if (newHere)
             sLastPad = pad;
         pressed |= newHere;
     }
-    now[PAD_LB_RB] = now[SDL_CONTROLLER_BUTTON_LEFTSHOULDER] && now[SDL_CONTROLLER_BUTTON_RIGHTSHOULDER];
+    now[PAD_LB_RB] = now[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] && now[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER];
     memcpy(held, now, sizeof(now));
     return pressed;
 }
@@ -187,8 +187,8 @@ static const char *const sAxisNames[] = {
 
 const char *PortPadCodeName(int code)
 {
-    if (code >= 0 && code < SDL_CONTROLLER_BUTTON_MAX)
-        return SDL_GameControllerGetStringForButton(code);
+    if (code >= 0 && code < SDL_GAMEPAD_BUTTON_COUNT)
+        return SDL_GetGamepadStringForButton(code);
     if (code >= PAD_LX_NEG && code < PAD_CODE_COUNT)
         return sAxisNames[code - PAD_LX_NEG];
     return NULL;
@@ -214,23 +214,24 @@ const char *PortPadCodeLabel(int code)
     static const char *const xbox[PAD_CODE_COUNT] = {
         "A", "B", "X", "Y", "SELECT", "HOME", "START", "L3", "R3", "LB", "RB",
         "D-UP", "D-DOWN", "D-LEFT", "D-RIGHT", "MISC", "P1", "P2", "P3", "P4", "TPAD",
+        "MISC2", "MISC3", "MISC4", "MISC5", "MISC6",
         "LS LEFT", "LS RIGHT", "LS UP", "LS DOWN", "RS LEFT", "RS RIGHT", "RS UP", "RS DOWN", "LT", "RT", "LB+RB",
     };
-    SDL_GameControllerType type = sLastPad ? SDL_GameControllerGetType(sLastPad)
-                                : PortPadCount() ? SDL_GameControllerGetType(sPads[0]) : SDL_CONTROLLER_TYPE_UNKNOWN;
-    int ps = type == SDL_CONTROLLER_TYPE_PS3 || type == SDL_CONTROLLER_TYPE_PS4 || type == SDL_CONTROLLER_TYPE_PS5;
-    int nintendo = type == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO;
+    SDL_GamepadType type = sLastPad ? SDL_GetGamepadType(sLastPad)
+                                : PortPadCount() ? SDL_GetGamepadType(sPads[0]) : SDL_GAMEPAD_TYPE_STANDARD;
+    int ps = type == SDL_GAMEPAD_TYPE_PS3 || type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5;
+    int nintendo = type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO;
 
     if (code < 0 || code >= PAD_CODE_COUNT)
         return "?";
     if (ps)
     {
         static const char *const names[] = {"CROSS", "CIRCLE", "SQUARE", "TRIANGLE"};
-        if (code <= SDL_CONTROLLER_BUTTON_Y)
+        if (code <= SDL_GAMEPAD_BUTTON_NORTH)
             return names[code];
-        if (code == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)
+        if (code == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)
             return "L1";
-        if (code == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
+        if (code == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)
             return "R1";
         if (code == PAD_LT)
             return "L2";
@@ -242,11 +243,11 @@ const char *PortPadCodeLabel(int code)
     if (nintendo)
     {
         static const char *const names[] = {"B", "A", "Y", "X"};  // by place: bottom, right, left, top
-        if (code <= SDL_CONTROLLER_BUTTON_Y)
+        if (code <= SDL_GAMEPAD_BUTTON_NORTH)
             return names[code];
-        if (code == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)
+        if (code == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)
             return "L";
-        if (code == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)
+        if (code == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)
             return "R";
         if (code == PAD_LT)
             return "ZL";
@@ -254,9 +255,9 @@ const char *PortPadCodeLabel(int code)
             return "ZR";
         if (code == PAD_LB_RB)
             return "L+R";
-        if (code == SDL_CONTROLLER_BUTTON_BACK)
+        if (code == SDL_GAMEPAD_BUTTON_BACK)
             return "-";
-        if (code == SDL_CONTROLLER_BUTTON_START)
+        if (code == SDL_GAMEPAD_BUTTON_START)
             return "+";
     }
     return xbox[code];
@@ -271,7 +272,7 @@ static int PadRumble(int on)
 
     for (i = 0; i < MAX_PADS; i++)
     {
-        if (sPads[i] && SDL_GameControllerRumble(sPads[i], on ? 0xC000 : 0, on ? 0xC000 : 0, on ? RUMBLE_MS : 0) == 0)
+        if (sPads[i] && SDL_RumbleGamepad(sPads[i], on ? 0xC000 : 0, on ? 0xC000 : 0, on ? RUMBLE_MS : 0))
             done = TRUE;
     }
     return done;

@@ -24,7 +24,18 @@ void PortRequestSnapshot(void);        // test hooks: snapshot at the next frame
 void PortAudioInit(uint8_t fast);
 void PortAudioFrame(void);
 void PortAudioDiscard(int on);  // audio.c: mix but don't play (hidden frames, platform.c)
+void PortAudioBackground(int on);  // audio.c: Android background: pause the sound device
 void PortAudioRestartDma(void);
+// Volume (audio.c): levels 0 (off) to PORT_VOLUME_MAX, kept in the .ini.
+#define PORT_VOLUME_MAX 10
+#define PORT_VOLUME_GAIN_ONE (PORT_VOLUME_MAX * PORT_VOLUME_MAX)
+int PortMusicVolume(void);
+int PortEffectsVolume(void);
+void PortSetMusicVolume(int level);
+void PortSetEffectsVolume(int level);
+int PortVolumeGain(int music);  // out of PORT_VOLUME_GAIN_ONE
+struct MusicPlayerTrack;
+int PortTrackIsMusic(const struct MusicPlayerTrack *track);  // m4a_port.c
 
 // m4a_port.c
 void PortDumpSoundChannels(void *fileHandle);
@@ -295,11 +306,11 @@ void PortAndroidFinish(void);
 
 // pad.c: game controllers (see there). Their buttons, stick directions and
 // triggers are input.c's keys PORT_PAD_BASE + code.
-#define PORT_PAD_BASE 512  // SDL_NUM_SCANCODES
-#define PORT_PAD_CODES 32
-enum  // past SDL's buttons (SDL_GameControllerButton): stick directions, triggers
+#define PORT_PAD_BASE 512  // SDL_SCANCODE_COUNT
+#define PORT_PAD_CODES 40
+enum  // past SDL's buttons (SDL_GamepadButton): stick directions, triggers
 {
-    PORT_PAD_LX_NEG = 21,
+    PORT_PAD_LX_NEG = 26,  // SDL_GAMEPAD_BUTTON_COUNT (SDL3)
     PORT_PAD_LX_POS,
     PORT_PAD_LY_NEG,  // up
     PORT_PAD_LY_POS,
@@ -412,6 +423,7 @@ int PortOptionsPanelTop(void);
 int PortOptionsPanelHeight(void);
 int PortOptionsRowY(int row);
 int PortOptionsRowHasArrows(int row);
+int PortOptionsRowSlider(int row);  // screenmenu.c: SOUND's level, or -1
 int PortOptionsRowKeysX(int row);
 const char *PortOptionsRowLabel(int row);
 const char *PortOptionsRowValue(int row);

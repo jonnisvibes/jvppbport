@@ -262,6 +262,17 @@ stop:
 
 // SoundMainRAM (MixFrame here): reverb, then mix every active DirectSound channel into the
 // next frame's part of the PCM buffer.
+
+// JVPPBPort: is this track one of the music player's (gMPlayTable[0], BGM)?
+// Everything else (the sound effect players, cries) counts as effects.
+int PortTrackIsMusic(const struct MusicPlayerTrack *track)
+{
+    const struct MusicPlayerInfo *bgm = gMPlayTable[0].info;
+
+    return track >= bgm->tracks && track < bgm->tracks + bgm->trackCount;
+}
+
+static u8 sChanMusic[MAX_DIRECTSOUND_CHANNELS];  // whose each mixer channel was last
 static void MixFrame(struct SoundInfo *si, s8 *buf, u8 dmaCounter)
 {
     s32 spv = si->pcmSamplesPerVBlank;
@@ -376,6 +387,20 @@ static void MixFrame(struct SoundInfo *si, s8 *buf, u8 dmaCounter)
         vol = (env * (si->masterVolume + 1)) >> 4;
         er = chan->er = (chan->rightVolume * vol) >> 8;
         el = chan->el = (chan->leftVolume * vol) >> 8;
+        // JVPPBPort: Options' MUSIC / EFFECTS levels (audio.c). A fading
+        // note has lost its track: it keeps the player it had.
+        {
+            int idx = chan - si->chans, gain;
+
+            if (chan->track)
+                sChanMusic[idx] = PortTrackIsMusic(chan->track);
+            gain = PortVolumeGain(sChanMusic[idx]);
+            if (gain != PORT_VOLUME_GAIN_ONE)
+            {
+                er = er * gain / PORT_VOLUME_GAIN_ONE;
+                el = el * gain / PORT_VOLUME_GAIN_ONE;
+            }
+        }
         if (status & CHN_LOOP)
         {
             loopStart = ADDR(wav->data) + wav->loopStart;

@@ -1,4 +1,4 @@
-# JVPPBPort: builds the PC version of the game with the host's gcc and SDL2.
+# JVPPBPort: builds the PC version of the game with the host's gcc and SDL3.
 # Run from the repo root with `make jvppbport` (after a normal `make`: the
 # data tables are laid out from the GBA build's data objects).
 #
@@ -7,27 +7,32 @@
 # JVPPBPort/src/gamedata.c). It asks for the ROM the first time it starts.
 #
 # `make jvppbport-win` (WINDOWS=1 here) builds the Windows version instead:
-# build-JVPPBPort-win/JVPPBPort.exe, one file with SDL2 and the C runtime
-# built in. It uses MinGW-w64 (apt package mingw-w64) and SDL2's official
-# MinGW development package (downloaded into build-JVPPBPort-win/sdl/ the
-# first time), and reuses the data the Linux build made in build-JVPPBPort/gen/
-# (the top Makefile builds that first).
+# build-JVPPBPort-win/JVPPBPort.exe, one file with SDL3 and the C runtime
+# built in. It uses MinGW-w64 (apt package mingw-w64) and builds SDL3 from
+# its source (downloaded into build-JVPPBPort-win/sdl/ the first time), and
+# reuses the data the Linux build made in build-JVPPBPort/gen/ (the top
+# Makefile builds that first).
+#
+# SDL3 (since 0.4.0; SDL2 before) is built from SDL's released source,
+# checked by its SHA-256, as a static library for Linux and Windows (with
+# CMake: the system's, or a copy of CMake's own release downloaded into
+# build-JVPPBPort/cmake/ the first time) and as libSDL3.so for Android.
 #
 # `make jvppbport-android` (ANDROID=1 here) builds the Android version:
 # build-JVPPBPort-android/JVPPBPort.apk, for 64-bit ARM phones and tablets
-# (Android 8 and later). No Gradle: the NDK's clang builds SDL2 (with SDL's
-# own Android.mk) and the game as libSDL2.so and libmain.so, javac + d8 turn
+# (Android 8 and later). No Gradle: the NDK's clang builds SDL3 (with SDL's
+# own Android.mk) and the game as libSDL3.so and libmain.so, javac + d8 turn
 # SDL's Java side and ours (JVPPBPort/android/java) into classes.dex, and
 # aapt2, zipalign and apksigner make the .apk. Needs the Android SDK in
 # ~/Android/sdk (ANDROID_HOME) with the NDK, build-tools, platform and
-# platform-tools versions below, and Java 17. SDL2's source is downloaded into
+# platform-tools versions below, and Java 17. SDL3's source is downloaded into
 # build-JVPPBPort-android/sdl/ the first time. The .apk is signed with
 # ~/Android/jcppbport.keystore, whose password is in jcppbport.keystore.pass
 # next to it (both made the first time, never in the repo; keep them: an .apk
 # signed with another key can't update the installed game, and uninstalling
 # it deletes the save). Like Windows, it reuses the Linux build's data.
 # RELEASE=1 makes the public .apk: not debuggable, and its version code is
-# exactly the port version's (0.3.0 = 30000, as in VERSION_CODE below). Test
+# exactly the port version's (0.4.0 = 40000, as in VERSION_CODE below). Test
 # builds are debuggable and count up from there with the APK build number, so
 # a phone can always install the next test build over the last one.
 
@@ -41,22 +46,27 @@ else
 LINUX_GEN := build-JVPPBPort/gen
 endif
 
+SDL_VERSION := 3.4.22
+SDL_SHA256  := 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
+CMAKE_VERSION := 3.30.5
+CMAKE_SHA256  := f747d9b23e1a252a8beafb4ed2bc2ddf78cff7f04a8e4de19f4ff88e9b51dc9d
+CMAKE_DIR := build-JVPPBPort/cmake
+CMAKE := $(or $(shell command -v cmake),$(CMAKE_DIR)/bin/cmake)
+
 ifeq ($(WINDOWS),1)
 BUILD    := build-JVPPBPort-win
 TARGET   := $(BUILD)/JVPPBPort.exe
 CC       := x86_64-w64-mingw32-gcc
 WINDRES  := x86_64-w64-mingw32-windres
-SDL_VERSION := 2.32.10
-SDL_SHA256  := 83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2
-SDL_TAR  := $(BUILD)/sdl/SDL2-devel-$(SDL_VERSION)-mingw.tar.gz
-SDL_DIR  := $(BUILD)/sdl/SDL2-$(SDL_VERSION)/x86_64-w64-mingw32
-SDL_CFLAGS := -I$(SDL_DIR)/include/SDL2 -Dmain=SDL_main -D__USE_MINGW_ANSI_STDIO=1
-# SDL's own list of what a static SDL2 needs (its sdl2-config --static-libs),
-# plus -static for the C runtime, so the .exe needs no DLLs. -mwindows: no
-# console window (messages go to a log file, see JVPPBPort/src/system.c).
-SDL_LIBS   := -L$(SDL_DIR)/lib -lmingw32 -lSDL2main $(SDL_DIR)/lib/libSDL2.a -mwindows \
-              -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va -lm -ldinput8 -ldxguid -ldxerr8 \
-              -luser32 -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lshell32 -lsetupapi -lversion -luuid -lcomdlg32 \
+SDL_CMAKE_FLAGS := -DCMAKE_TOOLCHAIN_FILE=$(abspath $(BUILD)/sdl/SDL3-$(SDL_VERSION)/build-scripts/cmake-toolchain-mingw64-x86_64.cmake)
+SDL_CFLAGS := -I$(BUILD)/sdl/install/include -D__USE_MINGW_ANSI_STDIO=1
+# SDL's own list of what a static SDL3 needs (its sdl3.pc), plus comdlg32
+# (the file picker) and -static for the C runtime, so the .exe needs no
+# DLLs. -mwindows: no console window (messages go to a log file, see
+# JVPPBPort/src/system.c).
+SDL_LIBS   := $(BUILD)/sdl/install/lib/libSDL3.a -mwindows \
+              -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va -lm -lkernel32 -luser32 -lgdi32 -lwinmm \
+              -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32 -ldinput8 -lcomdlg32 \
               -static
 GEN_SRC_DIR := $(LINUX_GEN)
 else ifeq ($(ANDROID),1)
@@ -80,24 +90,23 @@ else
 KEYSTORE ?= $(KEYDIR)/jcppbport.keystore
 endif
 KEYSTORE_PASS := $(KEYSTORE).pass
-SDL_VERSION := 2.32.10
-SDL_SHA256  := 5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
-SDL_TAR  := $(BUILD)/sdl/SDL2-$(SDL_VERSION).tar.gz
-SDL_SRC  := $(BUILD)/sdl/SDL2-$(SDL_VERSION)
 APK_LIBS := $(BUILD)/apk/lib/arm64-v8a
 # -fsigned-char and -ffp-contract=off: compute exactly like the PC builds
 # (ARM's char is unsigned, and clang would otherwise fuse a*b+c in floats).
-SDL_CFLAGS := -I$(SDL_SRC)/include -fPIC -fsigned-char -ffp-contract=off -Wno-unknown-warning-option
-SDL_LIBS   := -shared -L$(APK_LIBS) -lSDL2 -llog -landroid -Wl,-Bsymbolic -Wl,-z,max-page-size=16384
+SDL_CFLAGS := -I$(BUILD)/sdl/SDL3-$(SDL_VERSION)/include -fPIC -fsigned-char -ffp-contract=off -Wno-unknown-warning-option
+SDL_LIBS   := -shared -L$(APK_LIBS) -lSDL3 -llog -landroid -Wl,-Bsymbolic -Wl,-z,max-page-size=16384
 GEN_SRC_DIR := $(LINUX_GEN)
 else
 BUILD    := build-JVPPBPort
 TARGET   := $(BUILD)/jvppbport
 CC       := gcc
-SDL_CFLAGS := $(shell sdl2-config --cflags)
-SDL_LIBS   := $(shell sdl2-config --libs)
+SDL_CFLAGS := -I$(BUILD)/sdl/install/include
+SDL_LIBS   := $(BUILD)/sdl/install/lib/libSDL3.a -pthread
 GEN_SRC_DIR := $(LINUX_GEN)
 endif
+
+SDL_TAR  := $(BUILD)/sdl/SDL3-$(SDL_VERSION).tar.gz
+SDL_SRC  := $(BUILD)/sdl/SDL3-$(SDL_VERSION)
 
 CPPFLAGS := -std=gnu11 -DJVPPBPORT -iquote include -I JVPPBPort/include $(SDL_CFLAGS)
 CFLAGS   := -O2 -g -ffunction-sections -fno-strict-aliasing -fwrapv -fcommon -fno-aggressive-loop-optimizations \
@@ -162,18 +171,7 @@ $(BUILD)/gen/jvppbport.ico: JVPPBPort/tools/makeicon.py
 	@mkdir -p $(dir $@)
 	python3 JVPPBPort/tools/makeicon.py $@
 
-# SDL2's MinGW development package, as released by SDL (checked by its SHA-256).
-$(SDL_TAR):
-	@mkdir -p $(dir $@)
-	curl -sSL -o $@.tmp https://github.com/libsdl-org/SDL/releases/download/release-$(SDL_VERSION)/SDL2-devel-$(SDL_VERSION)-mingw.tar.gz
-	echo "$(SDL_SHA256)  $@.tmp" | sha256sum -c --quiet
-	mv $@.tmp $@
-
-$(SDL_DIR)/lib/libSDL2.a: $(SDL_TAR)
-	tar xzf $< -C $(BUILD)/sdl
-	touch $@
-
-$(GAME_OBJS) $(PORT_OBJS): | $(SDL_DIR)/lib/libSDL2.a
+$(GAME_OBJS) $(PORT_OBJS): | $(BUILD)/sdl/install/lib/libSDL3.a
 
 # The data tables and RAM symbols are the Linux build's.
 # The RAM variables, minus the ones the C code defines (see winsyms.py).
@@ -213,29 +211,19 @@ $(KEYSTORE):
 	keytool -genkeypair -keystore $@ -storepass:file $(KEYSTORE_PASS) -alias jvppbport -keyalg RSA -keysize 4096 \
 	    -validity 36500 -dname "CN=JVPPBPort"
 
-# The game and SDL2 as libraries (SDLActivity loads libSDL2.so and libmain.so).
+# The game and SDL3 as libraries (SDLActivity loads libSDL3.so and libmain.so).
 # The debug information stays in $(BUILD)/libmain.debug.so (to turn crash
 # offsets in the log into function names); the .apk gets a stripped copy.
-$(APK_LIBS)/libmain.so: $(LINK_OBJS) $(BUILD)/gen/build_id.o $(APK_LIBS)/libSDL2.so
+$(APK_LIBS)/libmain.so: $(LINK_OBJS) $(BUILD)/gen/build_id.o $(APK_LIBS)/libSDL3.so
 	$(CC) $(LDFLAGS) -o $(BUILD)/libmain.debug.so $(LINK_OBJS) $(BUILD)/gen/build_id.o $(LDLIBS)
 	$(NDK_BIN)/llvm-objcopy --strip-debug $(BUILD)/libmain.debug.so $@
 
-$(SDL_TAR):
-	@mkdir -p $(dir $@)
-	curl -sSL -o $@.tmp https://github.com/libsdl-org/SDL/releases/download/release-$(SDL_VERSION)/SDL2-$(SDL_VERSION).tar.gz
-	echo "$(SDL_SHA256)  $@.tmp" | sha256sum -c --quiet
-	mv $@.tmp $@
-
-$(SDL_SRC)/Android.mk: $(SDL_TAR)
-	tar xzf $< -C $(BUILD)/sdl
-	touch $@
-
-$(APK_LIBS)/libSDL2.so: $(SDL_SRC)/Android.mk | $(NDK)/ndk-build
+$(APK_LIBS)/libSDL3.so: $(SDL_SRC)/Android.mk | $(NDK)/ndk-build
 	$(NDK)/ndk-build NDK_PROJECT_PATH=null APP_BUILD_SCRIPT=$(abspath $<) NDK_OUT=$(BUILD)/sdl/obj \
-	    NDK_LIBS_OUT=$(BUILD)/sdl/lib APP_ABI=arm64-v8a APP_PLATFORM=android-$(MIN_SDK) APP_MODULES=SDL2 -j8 \
-	    APP_CFLAGS="-ffile-prefix-map=$(abspath $(SDL_SRC))=SDL2 -ffile-prefix-map=$(abspath $(NDK))=ndk"
+	    NDK_LIBS_OUT=$(BUILD)/sdl/lib APP_ABI=arm64-v8a APP_PLATFORM=android-$(MIN_SDK) APP_MODULES=SDL3 -j8 \
+	    APP_CFLAGS="-ffile-prefix-map=$(abspath $(SDL_SRC))=SDL3 -ffile-prefix-map=$(abspath $(NDK))=ndk"
 	@mkdir -p $(dir $@)
-	cp $(BUILD)/sdl/lib/arm64-v8a/libSDL2.so $@
+	cp $(BUILD)/sdl/lib/arm64-v8a/libSDL3.so $@
 
 $(GAME_OBJS) $(PORT_OBJS): | $(SDL_SRC)/Android.mk
 
@@ -282,7 +270,7 @@ $(BUILD)/apkmode.txt: FORCE
 	@echo '$(APK_MODE)' | cmp -s - $@ || echo '$(APK_MODE)' > $@
 .PHONY: FORCE
 $(BUILD)/unsigned.apk: $(BUILD)/apkmode.txt JVPPBPort/android/AndroidManifest.xml $(shell find JVPPBPort/android/res -type f) \
-                       $(BUILD)/iconres/.done $(BUILD)/apk/classes.dex $(APK_LIBS)/libmain.so $(APK_LIBS)/libSDL2.so \
+                       $(BUILD)/iconres/.done $(BUILD)/apk/classes.dex $(APK_LIBS)/libmain.so $(APK_LIBS)/libSDL3.so \
                        JVPPBPort/tools/apkadd.py \
                        | $(BUILD_TOOLS)/aapt2
 	rm -rf $(BUILD)/res && mkdir -p $(BUILD)/res
@@ -292,7 +280,7 @@ $(BUILD)/unsigned.apk: $(BUILD)/apkmode.txt JVPPBPort/android/AndroidManifest.xm
 	    --min-sdk-version $(MIN_SDK) --target-sdk-version $(TARGET_SDK) \
 	    --version-code $(VERSION_CODE) --version-name "$(VERSION_NAME)" \
 	    $(BUILD)/res/port.zip $(BUILD)/res/icons.zip
-	python3 JVPPBPort/tools/apkadd.py $(BUILD)/resources.apk $@ $(BUILD)/apk classes.dex lib/arm64-v8a/libSDL2.so lib/arm64-v8a/libmain.so
+	python3 JVPPBPort/tools/apkadd.py $(BUILD)/resources.apk $@ $(BUILD)/apk classes.dex lib/arm64-v8a/libSDL3.so lib/arm64-v8a/libmain.so
 
 $(BUILD)/gen/%.o: $(LINUX_GEN)/%.s
 	@mkdir -p $(dir $@)
@@ -306,6 +294,8 @@ else
 
 $(TARGET): $(LINK_OBJS) $(BUILD)/gen/build_id.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+$(GAME_OBJS) $(PORT_OBJS): | $(BUILD)/sdl/install/lib/libSDL3.a
 
 ifneq ($(PREGEN),1)
 # Data tables: converted from the GBA build's assembled data objects.
@@ -330,6 +320,38 @@ $(BUILD)/gen/%.o: $(GEN_SRC_DIR)/%.s
 	$(CC) $(CFLAGS) $(CPPFLAGS) -c $< -o $@
 
 endif
+
+# SDL3's source, as released by SDL (checked by its SHA-256).
+$(SDL_TAR):
+	@mkdir -p $(dir $@)
+	curl -sSL -o $@.tmp https://github.com/libsdl-org/SDL/releases/download/release-$(SDL_VERSION)/SDL3-$(SDL_VERSION).tar.gz
+	echo "$(SDL_SHA256)  $@.tmp" | sha256sum -c --quiet
+	mv $@.tmp $@
+
+$(SDL_SRC)/Android.mk: $(SDL_TAR)
+	tar xzf $< -C $(BUILD)/sdl
+	touch $@
+
+# CMake's own Linux release, when the system has no cmake (checked by its SHA-256).
+$(CMAKE_DIR)/bin/cmake:
+	@mkdir -p $(CMAKE_DIR)
+	curl -sSL -o $(CMAKE_DIR).tar.gz.tmp https://github.com/Kitware/CMake/releases/download/v$(CMAKE_VERSION)/cmake-$(CMAKE_VERSION)-linux-x86_64.tar.gz
+	echo "$(CMAKE_SHA256)  $(CMAKE_DIR).tar.gz.tmp" | sha256sum -c --quiet
+	tar xzf $(CMAKE_DIR).tar.gz.tmp -C $(CMAKE_DIR) --strip-components=1
+	rm $(CMAKE_DIR).tar.gz.tmp
+
+# SDL3 as a static library (Linux, Windows), installed into $(BUILD)/sdl/install.
+# Its file names are made relative (they'd hold the builder's user name).
+# X11, Wayland and the sound systems are loaded at run time, as SDL does by
+# default, so the program runs without them installed.
+$(BUILD)/sdl/install/lib/libSDL3.a: $(SDL_SRC)/Android.mk | $(CMAKE)
+	rm -rf $(BUILD)/sdl/cmake
+	$(CMAKE) -S $(SDL_SRC) -B $(BUILD)/sdl/cmake $(SDL_CMAKE_FLAGS) -DCMAKE_BUILD_TYPE=Release \
+	    -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_INSTALL_DOCS=OFF -DSDL_X11_XTEST=OFF \
+	    -DCMAKE_C_FLAGS="-ffile-prefix-map=$(abspath $(SDL_SRC))=SDL3 -ffile-prefix-map=$(abspath $(BUILD)/sdl/cmake)=SDL3-build" \
+	    -DCMAKE_INSTALL_PREFIX=$(abspath $(BUILD)/sdl/install) > $(BUILD)/sdl/cmake.log
+	$(CMAKE) --build $(BUILD)/sdl/cmake -j8 > $(BUILD)/sdl/build.log
+	$(CMAKE) --install $(BUILD)/sdl/cmake > /dev/null
 
 # A fingerprint of the program (gPortBuildId): the table pictures made at
 # the first start are retaken when it changes (see gamedata.c).

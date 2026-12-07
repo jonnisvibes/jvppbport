@@ -1,6 +1,10 @@
 // JVPPBPort: the boxes the port puts on the Options screen in place of the
 // GBA's BUTTON CONFIG box and under it (drawn by ppu.c, worked by
 // src/options.c and mouse.c):
+//   SOUND
+//     MUSIC   < slider >   the music's level, 0 (off) to 10 (audio.c)
+//     EFFECTS < slider >   everything else's: sound effects, cries
+//                          (both take effect at once, kept in the .ini)
 //   PINBALL KEYS (in place of BUTTON CONFIG's TYPE A-D and EDIT: one set
 //   of keys, each action free to change)
 //     TOUCH   < BUTTONS / PLAIN / ZONES / OFF >   touch screens only: the
@@ -48,7 +52,7 @@
 #define FIRST_ROW_Y 18                        // the first row's text, from the box's top
 
 #define PANEL_TOP 64                          // BUTTON CONFIG's box's top line
-#define MAX_BOXES 4
+#define MAX_BOXES 5
 #define SCREEN_NOTE "FILTERS LOOK BEST AT 'SNAP FILL' OR 2X+"
 
 static const char *const sFilterNames[PORT_LCD_COUNT] = {"OFF", "LCD", "GBA"};
@@ -97,16 +101,22 @@ int PortMenuKeyRows(void)
     return PortMenuKeyCount() + 1;  // and DEFAULTS
 }
 
+// SOUND's two rows, MUSIC and EFFECTS (not with JVPPBPORT_GBAVIEW).
+static int SoundRows(void)
+{
+    return gPortStaticView ? 2 : 0;
+}
+
 // E-READER's one row (not with JVPPBPORT_GBAVIEW).
 static int EReaderRows(void)
 {
     return gPortStaticView ? 1 : 0;
 }
 
-enum { BOX_PINBALL, BOX_SCREEN, BOX_MENU, BOX_EREADER };
+enum { BOX_SOUND, BOX_PINBALL, BOX_SCREEN, BOX_MENU, BOX_EREADER };
 
-static const char *const sBoxNames[MAX_BOXES] = {"PINBALL KEYS", "SCREEN", "MENU KEYS", "E-READER"};
-static const char *const sPadBoxNames[MAX_BOXES] = {"PINBALL PAD", NULL, "MENU PAD", NULL};
+static const char *const sBoxNames[MAX_BOXES] = {"SOUND", "PINBALL KEYS", "SCREEN", "MENU KEYS", "E-READER"};
+static const char *const sPadBoxNames[MAX_BOXES] = {NULL, "PINBALL PAD", NULL, "MENU PAD", NULL};
 #define TAB_TEXT_X 17  // the first tab's name (as BUTTON CONFIG's)
 #define TAB_STEP 14    // from a tab's name's end to the next tab's name (past its slanted edge)
 
@@ -120,6 +130,8 @@ static int BoxRows(int kind)
         return PortScreenRows();
     case BOX_MENU:
         return PortMenuKeyRows();
+    case BOX_SOUND:
+        return SoundRows();
     default:
         return EReaderRows();
     }
@@ -127,7 +139,7 @@ static int BoxRows(int kind)
 
 int PortOptionsRows(void)
 {
-    return PortPinballKeyRows() + PortScreenRows() + PortMenuKeyRows() + EReaderRows();
+    return SoundRows() + PortPinballKeyRows() + PortScreenRows() + PortMenuKeyRows() + EReaderRows();
 }
 
 int PortOptionsBoxCount(void)
@@ -265,7 +277,19 @@ int PortOptionsRowHasArrows(int row)
 {
     int i, kind = RowKind(row, &i);
 
-    return (kind == BOX_SCREEN && ScreenItem(i) != SCREEN_CONFIRM) || (kind == BOX_PINBALL && i == TOUCH_ROW);
+    return (kind == BOX_SCREEN && ScreenItem(i) != SCREEN_CONFIRM) || (kind == BOX_PINBALL && i == TOUCH_ROW)
+        || kind == BOX_SOUND;
+}
+
+// Row r's slider level (SOUND's rows), or -1: ppu.c draws a bar of
+// PORT_VOLUME_MAX steps between the arrows instead of a value.
+int PortOptionsRowSlider(int row)
+{
+    int i, kind = RowKind(row, &i);
+
+    if (kind != BOX_SOUND)
+        return -1;
+    return i == 0 ? PortMusicVolume() : PortEffectsVolume();
 }
 
 // Where a key row's keys are written (after the longest label in its box).
@@ -340,6 +364,8 @@ const char *PortOptionsRowLabel(int row)
         return i < PortMenuKeyCount() ? PortMenuKeyLabel(i) : "DEFAULTS";
     if (kind == BOX_EREADER)
         return PortEReaderExclusivesShared() ? "LOCK E-READER EXCLUSIVES" : "UNLOCK E-READER EXCLUSIVES";
+    if (kind == BOX_SOUND)
+        return i == 0 ? "MUSIC" : "EFFECTS";
     switch (ScreenItem(i))
     {
     case SCREEN_FULLSCREEN:
@@ -373,6 +399,13 @@ const char *PortOptionsRowValue(int row)
             return "ZONES";
         }
         return "OFF";
+    }
+    if (kind == BOX_SOUND)
+    {
+        int level = PortOptionsRowSlider(row);
+
+        snprintf(text, sizeof(text), level ? "%d" : "OFF", level);  // (drawn as a bar)
+        return text;
     }
     if (kind != BOX_SCREEN)
     {
@@ -419,6 +452,20 @@ int PortOptionsRowChange(int row, int dir)
         while (at < 3 && order[at] != PortTouchControls())
             at++;
         PortSetTouchControls(order[(at + (dir < 0 ? 3 : 1)) % 4]);
+        return 1;
+    }
+    if (kind == BOX_SOUND)
+    {
+        // Left/Right: one step (A does nothing). Changing EFFECTS plays the
+        // menu sound (options.c) at the new level, so it can be heard.
+        int level = PortOptionsRowSlider(row) + dir;
+
+        if (dir == 0 || level < 0 || level > PORT_VOLUME_MAX)
+            return 0;
+        if (i == 0)
+            PortSetMusicVolume(level);
+        else
+            PortSetEffectsVolume(level);
         return 1;
     }
     if (kind == BOX_EREADER)

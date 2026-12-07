@@ -257,13 +257,19 @@ static void FieldSelect(struct Screen *s)
     else if (state == FIELD_SELECT_BALL_SPEED)
     {
         // The other table: back to picking one. In the box: the arrows
-        // switch the speed, the rest confirms.
+        // switch the speed, the rest confirms. On touch screens only the big
+        // round arrows beside the box (touch.c) switch it, and a tap
+        // anywhere in the box confirms: its small arrows were easy to hit
+        // when meaning to confirm (owner, 2026-12-07).
         chosen = PortFieldSelectChoice(&x);
         PortFieldSelectRect(1 - chosen, &x, &y, &w, &h);
         Add(s, x, y, w, h, -1, B_BUTTON, TRUE);
         PortFieldSelectRect(2, &x, &y, &w, &h);
-        Add(s, x + 13, y + 16, 18, 18, -1, DPAD_LEFT, TRUE);
-        Add(s, x + 54, y + 16, 18, 18, -1, DPAD_RIGHT, TRUE);
+        if (!PortTouchEnabled())
+        {
+            Add(s, x + 13, y + 16, 18, 18, -1, DPAD_LEFT, TRUE);
+            Add(s, x + 54, y + 16, 18, 18, -1, DPAD_RIGHT, TRUE);
+        }
         Add(s, x, y, w, h, -1, A_BUTTON, TRUE);
     }
 }

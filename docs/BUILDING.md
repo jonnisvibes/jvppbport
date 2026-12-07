@@ -9,10 +9,19 @@ Tested on Ubuntu 26.04 (under WSL2 on Windows 11).
 ## Linux
 
 ```sh
-sudo apt install build-essential python3 libsdl2-dev zenity
+sudo apt install build-essential python3 curl libx11-dev libxext-dev libwayland-dev \
+    libxkbcommon-dev libpulse-dev libasound2-dev libudev-dev libdbus-1-dev zenity
 make -j$(nproc)
 build-JVPPBPort/jvppbport
 ```
+
+The first build downloads SDL3's source into `build-JVPPBPort/sdl/` (checked
+by its SHA-256) and builds it with CMake (the system's `cmake`, or CMake's
+own release downloaded into `build-JVPPBPort/cmake/`, also checked). The
+`-dev` packages above are what SDL needs to build its X11, Wayland, sound and
+controller support; see SDL's
+[Linux build notes](https://wiki.libsdl.org/SDL3/README-linux#build-dependencies)
+for the full list.
 
 `zenity` is only for the ROM file picker; without it, drop the ROM on the
 window instead. If a file named `baserom.gba` is in the folder you start the
@@ -28,9 +37,9 @@ sudo apt install mingw-w64 curl
 make win -j$(nproc)
 ```
 
-This downloads SDL2's official MinGW development package into
-`build-JVPPBPort-win/sdl/` (checked by its SHA-256) and builds
-`build-JVPPBPort-win/JVPPBPort.exe`: one file with SDL2 and the C runtime
+This downloads SDL3's source into `build-JVPPBPort-win/sdl/` (checked by
+its SHA-256), builds it with CMake and MinGW, and builds
+`build-JVPPBPort-win/JVPPBPort.exe`: one file with SDL3 and the C runtime
 built in, needing no DLLs. The debug information is kept separately in
 `build-JVPPBPort-win/JVPPBPort.debug`; keep it to read crash reports:
 
@@ -56,7 +65,7 @@ sdkmanager "platform-tools" "platforms;android-35" "build-tools;36.0.0" "ndk;28.
 make android -j$(nproc)
 ```
 
-This downloads SDL2's source into `build-JVPPBPort-android/sdl/` (checked by
+This downloads SDL3's source into `build-JVPPBPort-android/sdl/` (checked by
 its SHA-256), builds it and the game for 64-bit ARM (Android 8.0 and newer),
 and makes `build-JVPPBPort-android/JVPPBPort.apk`.
 

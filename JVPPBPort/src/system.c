@@ -35,12 +35,12 @@
 #include <unwind.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #else
 #include <execinfo.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #endif
 #include "jvppbport.h"
 
@@ -119,14 +119,11 @@ static void ProgramDir(char *out, size_t size)
     slash[1] = 0;
     snprintf(out, size, "%s", path);
 #else
-    char *base = SDL_GetBasePath();
+    const char *base = SDL_GetBasePath();  // (SDL3: SDL's own string, not freed)
 
     out[0] = 0;
     if (base)
-    {
         snprintf(out, size, "%s", base);
-        SDL_free(base);
-    }
 #endif
 }
 
@@ -201,11 +198,11 @@ static void FindDataDir(void)
         _mkdir(sDataDir);
     }
 #elif defined(__ANDROID__)
-    else if ((SDL_AndroidGetExternalStorageState() & SDL_ANDROID_EXTERNAL_STORAGE_WRITE)
-             && SDL_AndroidGetExternalStoragePath())
-        snprintf(sDataDir, sizeof(sDataDir), "%s", SDL_AndroidGetExternalStoragePath());
-    else if (SDL_AndroidGetInternalStoragePath())
-        snprintf(sDataDir, sizeof(sDataDir), "%s", SDL_AndroidGetInternalStoragePath());
+    else if ((SDL_GetAndroidExternalStorageState() & SDL_ANDROID_EXTERNAL_STORAGE_WRITE)
+             && SDL_GetAndroidExternalStoragePath())
+        snprintf(sDataDir, sizeof(sDataDir), "%s", SDL_GetAndroidExternalStoragePath());
+    else if (SDL_GetAndroidInternalStoragePath())
+        snprintf(sDataDir, sizeof(sDataDir), "%s", SDL_GetAndroidInternalStoragePath());
 #endif
     else
         snprintf(sDataDir, sizeof(sDataDir), "build-JVPPBPort");

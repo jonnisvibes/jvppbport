@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.4.0
+
+### New
+* **Volume** (Options -> SOUND): **MUSIC** and **EFFECTS** sliders, from off
+  to 10 (the default). Effects are everything that isn't music: the table's
+  sounds, menu sounds and Pokémon cries. Changes are heard at once and kept.
+  The old BGM / SE rows are the game's own sound test (pick a song and play
+  it), as on the GBA: they never set the volume.
+* **Steam Controller (2026)**: the program now uses SDL3, which knows the new
+  Steam Controller, on Windows without Steam running. Untested: I don't
+  have one, so please let me know if it works.
+
+### Changed
+* Built on **SDL3** (was SDL2) on Windows and Android. Nothing should look,
+  sound or play differently. One small thing: a key bound to a media or
+  system key (Play, Mail, brightness and the like) goes back to its default,
+  as SDL3 names those keys differently.
+* Options on PC scrolls (the new SOUND box made it taller than the window),
+  following the cursor, as it already did on Android.
+* The Windows program's file version (Properties -> Details) now matches its
+  version.
+* Field Select on touch screens: only the big round arrows beside the Ball
+  Speed box change the speed. A tap anywhere in the box (its small arrows
+  included) starts the game, so it's easy to confirm.
+
+### Fixed
+* **Pause menu**: tapping or clicking SAVE or CANCEL did nothing while the
+  game was paused during the center hole's slot, an evolution, a catch, a
+  hatch or the Ball Saver. Keys and controllers were never affected.
+* **Options ran slowly**, most noticeably on phones: drawing its boxes took
+  far longer than it should (about 7 times longer on PC), so the frame rate
+  dropped there and the sound could stutter. It now looks exactly the same
+  and draws quickly.
+* The intro wrote past the end of a list in memory on PC (a quirk of the
+  original game that's harmless on the GBA). Depending on the build, it
+  could disturb the intro or the title screen's jingle.
+
 ## 0.3.0
 
 ### New

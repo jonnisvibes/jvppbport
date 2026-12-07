@@ -22,7 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -311,7 +311,7 @@ static struct
 #endif
     int state;  // 0 running, 1 done, -1 failed
 } sJobs[MAIN_FIELD_COUNT];
-static uint32_t sTablesStartTime;
+static uint64_t sTablesStartTime;
 
 static const char *const sJobFiles[] = { "table.bin", "table.bin.tmp", "t.sav", "t.sav.tmp", "t.ini", "t.ini.tmp", "jvppbport.log" };
 

@@ -64,7 +64,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "global.h"
 #include "main.h"
 #include "m4a.h"
@@ -76,9 +76,9 @@
 #define TYPE_EDIT 4          // the game's TYPE A-D and EDIT (older setups)
 #define SECOND_KEY_FRAMES 90 // after the first key, time to press an optional second one
 // The mouse buttons as keys, in two spare places at the end of SDL's list.
-#define MOUSE_LEFT ((SDL_Scancode)(SDL_NUM_SCANCODES - 2))
-#define MOUSE_RIGHT ((SDL_Scancode)(SDL_NUM_SCANCODES - 1))
-#define NUM_REAL_KEYS (SDL_NUM_SCANCODES - 2)
+#define MOUSE_LEFT ((SDL_Scancode)(SDL_SCANCODE_COUNT - 2))
+#define MOUSE_RIGHT ((SDL_Scancode)(SDL_SCANCODE_COUNT - 1))
+#define NUM_REAL_KEYS (SDL_SCANCODE_COUNT - 2)
 // Then the game controllers' buttons, sticks and triggers (pad.c).
 #define PAD(code) ((SDL_Scancode)(PORT_PAD_BASE + (code)))
 #define NUM_CODES (PORT_PAD_BASE + PORT_PAD_CODES)
@@ -87,7 +87,7 @@
 // buttons (2, 3).
 #define SLOTS 4
 #define PAD_SLOT 2
-#define PAD_START PAD(SDL_CONTROLLER_BUTTON_START)  // like Esc: cancels setting a key
+#define PAD_START PAD(SDL_GAMEPAD_BUTTON_START)  // like Esc: cancels setting a key
 
 // Menu actions: their names (Options, settings file), GBA buttons (BACK is
 // B or Start, see BackButton) and default keys.
@@ -104,15 +104,15 @@ static const struct
     u16 button;
     SDL_Scancode keys[SLOTS];
 } sMenuActions[NUM_MENU_ACTIONS] = {
-    {"UP", "up", DPAD_UP, {SDL_SCANCODE_UP, 0, PAD(SDL_CONTROLLER_BUTTON_DPAD_UP), PAD(PORT_PAD_LY_NEG)}},
-    {"DOWN", "down", DPAD_DOWN, {SDL_SCANCODE_DOWN, 0, PAD(SDL_CONTROLLER_BUTTON_DPAD_DOWN), PAD(PORT_PAD_LY_POS)}},
-    {"LEFT", "left", DPAD_LEFT, {SDL_SCANCODE_LEFT, 0, PAD(SDL_CONTROLLER_BUTTON_DPAD_LEFT), PAD(PORT_PAD_LX_NEG)}},
-    {"RIGHT", "right", DPAD_RIGHT, {SDL_SCANCODE_RIGHT, 0, PAD(SDL_CONTROLLER_BUTTON_DPAD_RIGHT), PAD(PORT_PAD_LX_POS)}},
-    {"OK", "ok", A_BUTTON, {SDL_SCANCODE_RETURN, 0, PAD(SDL_CONTROLLER_BUTTON_A)}},
-    {"BACK", "back", 0, {SDL_SCANCODE_ESCAPE, 0, PAD(SDL_CONTROLLER_BUTTON_B), PAD_START}},
-    {"SELECT", "select", SELECT_BUTTON, {SDL_SCANCODE_TAB, 0, PAD(SDL_CONTROLLER_BUTTON_BACK)}},
-    {"L", "l", L_BUTTON, {SDL_SCANCODE_LEFTBRACKET, 0, PAD(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)}},
-    {"R", "r", R_BUTTON, {SDL_SCANCODE_RIGHTBRACKET, 0, PAD(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)}},
+    {"UP", "up", DPAD_UP, {SDL_SCANCODE_UP, 0, PAD(SDL_GAMEPAD_BUTTON_DPAD_UP), PAD(PORT_PAD_LY_NEG)}},
+    {"DOWN", "down", DPAD_DOWN, {SDL_SCANCODE_DOWN, 0, PAD(SDL_GAMEPAD_BUTTON_DPAD_DOWN), PAD(PORT_PAD_LY_POS)}},
+    {"LEFT", "left", DPAD_LEFT, {SDL_SCANCODE_LEFT, 0, PAD(SDL_GAMEPAD_BUTTON_DPAD_LEFT), PAD(PORT_PAD_LX_NEG)}},
+    {"RIGHT", "right", DPAD_RIGHT, {SDL_SCANCODE_RIGHT, 0, PAD(SDL_GAMEPAD_BUTTON_DPAD_RIGHT), PAD(PORT_PAD_LX_POS)}},
+    {"OK", "ok", A_BUTTON, {SDL_SCANCODE_RETURN, 0, PAD(SDL_GAMEPAD_BUTTON_SOUTH)}},
+    {"BACK", "back", 0, {SDL_SCANCODE_ESCAPE, 0, PAD(SDL_GAMEPAD_BUTTON_EAST), PAD_START}},
+    {"SELECT", "select", SELECT_BUTTON, {SDL_SCANCODE_TAB, 0, PAD(SDL_GAMEPAD_BUTTON_BACK)}},
+    {"L", "l", L_BUTTON, {SDL_SCANCODE_LEFTBRACKET, 0, PAD(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)}},
+    {"R", "r", R_BUTTON, {SDL_SCANCODE_RIGHTBRACKET, 0, PAD(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)}},
     {"SAVE AND QUIT", "save_and_quit", 0, {0}},
 };
 static SDL_Scancode sMenuKeys[NUM_MENU_ACTIONS][SLOTS];
@@ -148,10 +148,10 @@ static const char *const sActionLabels[NUM_ACTIONS] = {
 // LB, tilt right RB, tilt up LB+RB together (both tilts happen too, as on
 // the GBA).
 static const SDL_Scancode sPadPinball[NUM_PINBALL_INPUTS][2] = {
-    {PAD(SDL_CONTROLLER_BUTTON_DPAD_LEFT)},
-    {PAD(SDL_CONTROLLER_BUTTON_B)},
-    {PAD(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)},
-    {PAD(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)},
+    {PAD(SDL_GAMEPAD_BUTTON_DPAD_LEFT)},
+    {PAD(SDL_GAMEPAD_BUTTON_EAST)},
+    {PAD(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)},
+    {PAD(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},
     {PAD(PORT_PAD_LB_RB)},
 };
 
@@ -886,19 +886,19 @@ void PortInputEvent(const SDL_Event *event)
     PortPadEvent(event);
     switch (event->type)
     {
-    case SDL_KEYDOWN:
-        if (event->key.keysym.scancode == SDL_SCANCODE_AC_BACK)
+    case SDL_EVENT_KEY_DOWN:
+        if (event->key.scancode == SDL_SCANCODE_AC_BACK)
             sBackPressed = sBackKey = TRUE;
         break;
-    case SDL_MOUSEMOTION:
-        sMouse.x = event->motion.x;
-        sMouse.y = event->motion.y;
+    case SDL_EVENT_MOUSE_MOTION:
+        sMouse.x = (int)event->motion.x;
+        sMouse.y = (int)event->motion.y;
         sMouse.inside = TRUE;
         sMouseMoved = TRUE;
         break;
-    case SDL_MOUSEBUTTONDOWN:
-        sMouse.x = event->button.x;
-        sMouse.y = event->button.y;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        sMouse.x = (int)event->button.x;
+        sMouse.y = (int)event->button.y;
         sMouse.inside = TRUE;
         if (event->button.button == SDL_BUTTON_LEFT)
             sMouseClicks++;
@@ -910,17 +910,17 @@ void PortInputEvent(const SDL_Event *event)
             sMousePressed[event->button.button == SDL_BUTTON_RIGHT] = TRUE;
         }
         break;
-    case SDL_MOUSEBUTTONUP:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
         if (event->button.button == SDL_BUTTON_LEFT || event->button.button == SDL_BUTTON_RIGHT)
             sMouseDown[event->button.button == SDL_BUTTON_RIGHT] = FALSE;
         break;
-    case SDL_MOUSEWHEEL:
-        sMouseWheel += event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event->wheel.y : event->wheel.y;
-        sMouseHWheel += event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event->wheel.x : event->wheel.x;
+    case SDL_EVENT_MOUSE_WHEEL:
+        // Whole notches (SDL3 adds up a touchpad's small scrolls into them).
+        sMouseWheel += event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event->wheel.integer_y : event->wheel.integer_y;
+        sMouseHWheel += event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event->wheel.integer_x : event->wheel.integer_x;
         break;
-    case SDL_WINDOWEVENT:
-        if (event->window.event == SDL_WINDOWEVENT_LEAVE)
-            sMouse.inside = FALSE;
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        sMouse.inside = FALSE;
         break;
     }
 }
@@ -952,13 +952,13 @@ static void SaveAndQuitKey(int menuPlaying)
 // The GBA buttons held this frame (menu keys, mouse, test script).
 u16 PortReadInput(u32 frame)
 {
-    const Uint8 *keyboard = SDL_GetKeyboardState(NULL);
+    const bool *keyboard = SDL_GetKeyboardState(NULL);
     u16 pressed = 0;
     int pinballKeyNew = FALSE, playing, menuPlaying, back, deviceBack = FALSE;
     size_t i;
 
     memcpy(sLastKeys, sKeys, sizeof(sKeys));
-    memcpy(sKeys, keyboard, SDL_NUM_SCANCODES);
+    memcpy(sKeys, keyboard, SDL_SCANCODE_COUNT);
     PortPadRead(sKeys + PORT_PAD_BASE);
     // Alt+Enter and F11 switch fullscreen (platform.c); they aren't game keys.
     if (sKeys[SDL_SCANCODE_LALT] || sKeys[SDL_SCANCODE_RALT])
@@ -988,7 +988,7 @@ u16 PortReadInput(u32 frame)
     sMousePressed[0] = sMousePressed[1] = FALSE;
     sScripted = 0;
     RunScripts(frame);
-    if (sKeys[PAD(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)] && sKeys[PAD(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)])
+    if (sKeys[PAD(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)] && sKeys[PAD(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)])
         sKeys[PAD(PORT_PAD_LB_RB)] = TRUE;  // also for scripted shoulder buttons
     for (i = 0; i < NUM_CODES; i++)
         sIgnore[i] &= sKeys[i];

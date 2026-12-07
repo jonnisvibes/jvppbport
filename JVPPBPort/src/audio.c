@@ -23,6 +23,12 @@
 // length counter is reloaded from its register on every restart. (This game's
 // instruments never enable length counters.)
 //
+// Volume (Options' SOUND box, [Sound] Music= / Effects= in the .ini, 0-10,
+// default 10): the music player's channels are played at the MUSIC level,
+// everything else (sound effects, cries) at the EFFECTS level, by each
+// channel of the m4a mixer (m4a_port.c) and each Game Boy channel here.
+// Level 10 leaves the sound exactly as it was (nothing is multiplied).
+//
 //   JVPPBPORT_MUTE=1          no sound device
 //   JVPPBPORT_WAV=file.wav    also write everything played to a WAV file
 //   JVPPBPORT_AUDIO_TRACE=1   print how much sound is waiting in SDL's queue, once a second
@@ -33,7 +39,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "global.h"
 #include "jvppbport.h"
 
@@ -74,7 +80,7 @@ static const u8 sDuty[4][8] = {
     {0, 1, 1, 1, 1, 1, 1, 0},
 };
 
-static SDL_AudioDeviceID sDevice;
+static SDL_AudioStream *sStream;  // played by the default device (SDL3 audio stream)
 static bool8 sQueueAudio;
 static FILE *sWav;
 static u32 sWavBytes;
@@ -357,6 +363,113 @@ static void RunPsg(u32 cycles, float out[4])
 }
 
 // ---------------------------------------------------------------------------
+// Volume
+
+static int sLevel[2] = {-1, -1};  // music, effects (-1: not read from the .ini yet)
+static const char *const sLevelKey[2] = {"Music", "Effects"};
+
+static int Level(int effects)
+{
+    if (sLevel[effects] < 0)
+    {
+        int v = PortSettingGetInt("Sound", sLevelKey[effects], PORT_VOLUME_MAX);
+
+        sLevel[effects] = v < 0 ? 0 : v > PORT_VOLUME_MAX ? PORT_VOLUME_MAX : v;
+    }
+    return sLevel[effects];
+}
+
+int PortMusicVolume(void)
+{
+    return Level(0);
+}
+
+int PortEffectsVolume(void)
+{
+    return Level(1);
+}
+
+// A slider change is heard at once, but written to the .ini only once the
+// slider has been left alone for a second (SaveLevelsLater): on Android each
+// write to the data folder can take long enough to miss frames, so stepping
+// quickly through the levels stuttered. Anything else that saves the settings
+// (going to the background, closing) writes the new levels too.
+static int sLevelsUnsaved;
+static Uint64 sLevelsChangedAt;
+
+static void SetLevel(int effects, int level)
+{
+    sLevel[effects] = level < 0 ? 0 : level > PORT_VOLUME_MAX ? PORT_VOLUME_MAX : level;
+    PortSettingSetInt("Sound", sLevelKey[effects], sLevel[effects]);
+    sLevelsUnsaved = 1;
+    sLevelsChangedAt = SDL_GetTicks();
+}
+
+static void SaveLevelsLater(void)
+{
+    if (sLevelsUnsaved && SDL_GetTicks() - sLevelsChangedAt >= 1000)
+    {
+        sLevelsUnsaved = 0;
+        PortSettingsSave();
+    }
+}
+
+// Android: the app went to the background (on = 1) or came back (0). SDL3
+// doesn't pause the sound itself there (SDL2 did), and the game waits without
+// making frames, so the device is paused and its queue emptied; the frames
+// after coming back pad it with silence as at the start.
+void PortAudioBackground(int on)
+{
+    if (on && sLevelsUnsaved)
+    {
+        sLevelsUnsaved = 0;
+        PortSettingsSave();
+    }
+    if (!sStream)
+        return;
+    if (on)
+    {
+        SDL_PauseAudioStreamDevice(sStream);
+        SDL_ClearAudioStream(sStream);
+    }
+    else
+        SDL_ResumeAudioStreamDevice(sStream);
+}
+
+void PortSetMusicVolume(int level)
+{
+    SetLevel(0, level);
+}
+
+void PortSetEffectsVolume(int level)
+{
+    SetLevel(1, level);
+}
+
+// How loud a channel plays, out of PORT_VOLUME_GAIN_ONE (as the square of the
+// level, so the steps sound even). PORT_VOLUME_GAIN_ONE at level 10.
+int PortVolumeGain(int music)
+{
+    int level = Level(!music);
+
+    return level * level;
+}
+
+// The Game Boy channels: whose they were last (a fading note has no track).
+static u8 sPsgMusic[4];
+
+static float PsgGain(int ch)
+{
+    const struct CgbChannel *c = &gCgbChans[ch];
+    int gain;
+
+    if (c->tp)
+        sPsgMusic[ch] = PortTrackIsMusic((const struct MusicPlayerTrack *)c->tp);
+    gain = PortVolumeGain(sPsgMusic[ch]);
+    return gain == PORT_VOLUME_GAIN_ONE ? 1.0f : (float)gain / PORT_VOLUME_GAIN_ONE;
+}
+
+// ---------------------------------------------------------------------------
 // DirectSound
 
 void PortAudioRestartDma(void)
@@ -420,22 +533,20 @@ void PortAudioInit(bool8 fast)
     }
     if (getenv("JVPPBPORT_PCMDUMP"))
         sPcmDump = fopen(getenv("JVPPBPORT_PCMDUMP"), "wb");
-    if (getenv("JVPPBPORT_MUTE") || SDL_InitSubSystem(SDL_INIT_AUDIO) != 0)
+    if (getenv("JVPPBPORT_MUTE") || !SDL_InitSubSystem(SDL_INIT_AUDIO))
         return;
     {
-        SDL_AudioSpec want = {0}, have;
+        SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, OUTPUT_RATE};
 
-        want.freq = OUTPUT_RATE;
-        want.format = AUDIO_S16SYS;
-        want.channels = 2;
-        want.samples = 512;
-        sDevice = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-        if (sDevice == 0)
+        // Small device buffers (SDL2's 512 samples), for low latency.
+        SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
+        sStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+        if (!sStream)
         {
             fprintf(stderr, "JVPPBPort: no sound (%s)\n", SDL_GetError());
             return;
         }
-        SDL_PauseAudioDevice(sDevice, 0);
+        SDL_ResumeAudioStreamDevice(sStream);
         // Fast-forward makes frames faster than real time; don't pile them up.
         sQueueAudio = !fast;
     }
@@ -482,10 +593,12 @@ void PortAudioFrame(void)
     u8 nr50 = IO8(REG_OFFSET_NR50), nr51 = IO8(REG_OFFSET_NR51);
     bool8 masterOn = (IO8(REG_OFFSET_SOUNDCNT_X) & 0x80) != 0;
     int psgShift = 4 - (cntH & 3);
+    float psgGain[4];
     int n, i;
     u32 cycle = 0;
 
     sFrames++;
+    SaveLevelsLater();
     if (sPcmDump)
     {
         static const u8 zeros[1584 * 2];
@@ -495,13 +608,15 @@ void PortAudioFrame(void)
         PortDumpSoundChannels(sPcmDump);
     }
     ReadPsgRegisters();
+    for (i = 0; i < 4; i++)
+        psgGain[i] = PsgGain(i);
 
     // Keep about QUEUE_TARGET_FRAMES frames waiting in SDL's queue by playing
     // up to 0.5% faster or slower (the frame timer and the sound card's clock
     // drift apart slowly).
     if (sQueueAudio)
     {
-        double queued = SDL_GetQueuedAudioSize(sDevice) / 4.0 / perFrame;
+        double queued = SDL_GetAudioStreamQueued(sStream) / 4.0 / perFrame;
         double adjust = (QUEUE_TARGET_FRAMES - queued) / QUEUE_TARGET_FRAMES;
 
         if (sFrames % 60 == 0 && getenv("JVPPBPORT_AUDIO_TRACE"))
@@ -529,6 +644,7 @@ void PortAudioFrame(void)
         {
             for (ch = 0; ch < 4; ch++)
             {
+                psg[ch] *= psgGain[ch];
                 if (nr51 & (0x10 << ch))
                     left += psg[ch];
                 if (nr51 & (1 << ch))
@@ -560,11 +676,11 @@ void PortAudioFrame(void)
         return;
     if (sQueueAudio)
     {
-        Uint32 queued = SDL_GetQueuedAudioSize(sDevice);
+        Uint32 queued = (Uint32)SDL_GetAudioStreamQueued(sStream);
 
         // Far behind (e.g. the window was dragged): drop instead of lagging.
         if (queued > 4 * perFrame * QUEUE_TARGET_FRAMES * 3)
-            SDL_ClearQueuedAudio(sDevice);
+            SDL_ClearAudioStream(sStream);
         // Nearly run dry (at the start, or after a slow frame): pad with
         // silence back up to the target, rather than crackle.
         if (queued < 4 * perFrame)
@@ -572,9 +688,9 @@ void PortAudioFrame(void)
             static const s16 silence[OUTPUT_RATE / 10 * 2];
             Uint32 pad = (Uint32)(perFrame * (QUEUE_TARGET_FRAMES - 1)) * 4 - queued;
 
-            SDL_QueueAudio(sDevice, silence, pad < sizeof(silence) ? pad : sizeof(silence));
+            SDL_PutAudioStreamData(sStream, silence, pad < sizeof(silence) ? pad : sizeof(silence));
         }
-        SDL_QueueAudio(sDevice, out, n * 4);
+        SDL_PutAudioStreamData(sStream, out, n * 4);
     }
     if (sWav)
     {

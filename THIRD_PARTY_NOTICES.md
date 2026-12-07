@@ -3,13 +3,13 @@
 The Windows program (`JVPPBPort.exe`) and the Android app (`.apk`) have these
 libraries built into them.
 
-## SDL2
+## SDL3
 
-Simple DirectMedia Layer 2.32.10, https://www.libsdl.org/ (in the Android app
+Simple DirectMedia Layer 3.4.22, https://www.libsdl.org/ (in the Android app
 also SDL's Java code), under the zlib license:
 
 ```
-Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>
+Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
 
 This software is provided 'as-is', without any express or implied
 warranty.  In no event will the authors be held liable for any damages

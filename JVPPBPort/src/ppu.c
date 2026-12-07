@@ -933,6 +933,25 @@ static void PanelArrow(int x, int y, int dir)
         }
 }
 
+// SOUND's level bar between a row's arrows: PORT_VOLUME_MAX steps, lit
+// (white) up to `level`, dark grey after, each 3 pixels wide, in a black
+// frame. As tall as the arrows: 5 lines on PC, 11 on touch screens.
+static void PanelSlider(int y, int level)
+{
+    int touch = PortTouchEnabled();
+    int x0 = PANEL_VALUE_X - 20, x1 = x0 + 4 * PORT_VOLUME_MAX;  // frame columns
+    int y0 = touch ? y - 4 : y - 1, y1 = touch ? y + 8 : y + 5;  // frame lines
+    int x, yy;
+
+    for (yy = y0; yy <= y1; yy++)
+        for (x = x0; x <= x1; x++)
+        {
+            int step = (x - x0 - 1) / 4, inside = x > x0 && x < x1 && yy > y0 && yy < y1 && (x - x0) % 4 != 0;
+
+            PanelPut(x, yy, !inside ? 0xFF000000 : step < level ? 0xFFFFFFFF : 0xFF585858);
+        }
+}
+
 // The source pixel (on the GBA screen) for panel pixel (x, y): box lines
 // from BUTTON CONFIG's box, frame lines from the frame. *dim: it is part
 // of a name tab that isn't shown (drawn darker).
@@ -942,14 +961,24 @@ static void PanelArrow(int x, int y, int dir)
 // name to 3. A box with two tabs (KEYS, PAD) gets the second one after the
 // first's slanted edge, its left edge the same slant 2 pixels on.
 #define TAB_GAP 2
-static void PanelSource(int x, int y, int *sx, int *sy, int *dim)
+
+// What PanelSource needs about one panel line, worked out once per line
+// (finding the box and measuring its tab names for each pixel cost ~20 ms
+// a frame on PC, far more on phones).
+struct PanelLine
+{
+    int sy;        // the source line
+    int top;       // in a box's top (its first 12 lines): the rest is used
+    int k, tabs, shown, textEnd, slant, end2;
+};
+
+static void PanelLineInfo(int y, struct PanelLine *p)
 {
     int b, first, rows, top, k;
     const char *name;
 
-    *sx = x;
-    *sy = 158 + (y & 1);  // the frame
-    *dim = FALSE;
+    p->sy = 158 + (y & 1);  // the frame
+    p->top = FALSE;
     for (b = 0; b < PortOptionsBoxCount(); b++)
     {
         PortOptionsBox(b, &name, &first, &rows, &top);
@@ -961,48 +990,65 @@ static void PanelSource(int x, int y, int *sx, int *sy, int *dim)
         {
             // The box's top: the tab shortened to fit the name.
             const char *names[2];
-            int textX[2], shown, tabs = PortOptionsBoxTabs(b, names, textX, &shown);
-            int textEnd = textX[0] + PortBoldTextWidth(names[0]) + 1;  // the name's outline ends here
-            int slant = 14 - k;  // the tab's yellow goes this far past textEnd (on its lines, k >= 4)
+            int textX[2];
 
-            *sy = 64 + k;
-            if (tabs == 2)
-            {
-                int end2 = textX[1] + PortBoldTextWidth(names[1]) + 1, tab;
-
-                if (k >= 4 && x >= textEnd + slant + TAB_GAP && x < end2)
-                {
-                    *sx = 15;  // the second tab
-                    *dim = shown != 1;
-                    return;
-                }
-                if (x >= end2 && x < end2 + 51)
-                {
-                    *sx = 69 + x - end2;  // its slanted edge
-                    *dim = shown != 1 && k >= 4 && x < end2 + slant;
-                    return;
-                }
-                tab = k >= 4 && x < textEnd + slant;  // the first tab's yellow
-                *dim = tab && shown != 0;
-                if (x >= end2 + 51)
-                {
-                    if (x < 200)
-                        *sx = 120;
-                    return;
-                }
-            }
-            if (x >= PANEL_TAB_TEXT_X - 1 && x < textEnd)
-                *sx = 15;
-            else if (x >= textEnd && x < textEnd + 51)
-                *sx = 69 + x - textEnd;
-            else if (x >= textEnd + 51 && x < 200)
-                *sx = 120;
+            p->top = TRUE;
+            p->k = k;
+            p->tabs = PortOptionsBoxTabs(b, names, textX, &p->shown);
+            p->textEnd = textX[0] + PortBoldTextWidth(names[0]) + 1;  // the name's outline ends here
+            p->slant = 14 - k;  // the tab's yellow goes this far past textEnd (on its lines, k >= 4)
+            p->end2 = p->tabs == 2 ? textX[1] + PortBoldTextWidth(names[1]) + 1 : 0;
+            p->sy = 64 + k;
+            return;  // boxes don't overlap
         }
-        else if (k < 16 + PortOptionsRowH() * rows)
-            *sy = 76 + (y & 1);              // the box's middle
+        if (k < 16 + PortOptionsRowH() * rows)
+            p->sy = 76 + (y & 1);              // the box's middle
         else
-            *sy = 148 + k - (16 + PortOptionsRowH() * rows);  // its bottom
+            p->sy = 148 + k - (16 + PortOptionsRowH() * rows);  // its bottom
+        return;
     }
+}
+
+static void PanelSource(const struct PanelLine *p, int x, int *sx, int *sy, int *dim)
+{
+    int k = p->k, textEnd = p->textEnd, slant = p->slant, shown = p->shown;
+
+    *sx = x;
+    *sy = p->sy;
+    *dim = FALSE;
+    if (!p->top)
+        return;
+    if (p->tabs == 2)
+    {
+        int end2 = p->end2, tab;
+
+        if (k >= 4 && x >= textEnd + slant + TAB_GAP && x < end2)
+        {
+            *sx = 15;  // the second tab
+            *dim = shown != 1;
+            return;
+        }
+        if (x >= end2 && x < end2 + 51)
+        {
+            *sx = 69 + x - end2;  // its slanted edge
+            *dim = shown != 1 && k >= 4 && x < end2 + slant;
+            return;
+        }
+        tab = k >= 4 && x < textEnd + slant;  // the first tab's yellow
+        *dim = tab && shown != 0;
+        if (x >= end2 + 51)
+        {
+            if (x < 200)
+                *sx = 120;
+            return;
+        }
+    }
+    if (x >= PANEL_TAB_TEXT_X - 1 && x < textEnd)
+        *sx = 15;
+    else if (x >= textEnd && x < textEnd + 51)
+        *sx = 69 + x - textEnd;
+    else if (x >= textEnd + 51 && x < 200)
+        *sx = 120;
 }
 
 // Draws the panel; returns the canvas line under it (the canvas's height
@@ -1039,11 +1085,17 @@ static int DrawOptionsPanel(void)
         last = PortCanvasHeight() - sWindowY;  // the frame goes on to the bottom
     for (y = panelTop; y < last; y++)
     {
+        struct PanelLine info;
+        int cy = sWindowY + y;
+
+        if (cy < 0 || cy >= PortCanvasHeight())
+            continue;  // scrolled out of sight (PanelPut would skip it all)
+        PanelLineInfo(y, &info);
         for (x = 0; x < PORT_SCREEN_WIDTH; x++)
         {
             int sx, sy, dim;
 
-            PanelSource(x, y, &sx, &sy, &dim);
+            PanelSource(&info, x, &sx, &sy, &dim);
             if (sy < PORT_SCREEN_HEIGHT && sx < PORT_SCREEN_WIDTH)
             {
                 u32 c = sBgLines[sy][sx];
@@ -1076,7 +1128,13 @@ static int DrawOptionsPanel(void)
         int ry = PortOptionsRowY(r);
 
         PortDrawBoldText(PANEL_LABEL_X, ry, PortOptionsRowLabel(r), PortOptionsRowDim(r) ? 0xFFA0A0A0 : 0xFFFFFFFF, 0xFF000000, PanelPut);
-        if (PortOptionsRowHasArrows(r))
+        if (PortOptionsRowSlider(r) >= 0)
+        {
+            PanelArrow(PANEL_VALUE_X - 26, ry, -1);
+            PanelArrow(PANEL_VALUE_X + 24, ry, 1);
+            PanelSlider(ry, PortOptionsRowSlider(r));
+        }
+        else if (PortOptionsRowHasArrows(r))
         {
             PanelArrow(PANEL_VALUE_X - 26, ry, -1);
             PanelArrow(PANEL_VALUE_X + 24, ry, 1);
@@ -1122,11 +1180,12 @@ static int DrawOptionsPanel(void)
 // to the canvas's edges, so it fills the screen (Options' orange border goes
 // on to the edges, a white screen stays white), fades included. Not the
 // intro (black bars).
-// Options on a touch screen: its roomy rows can make it taller than the
-// screen. It starts under the BACK button and scrolls: a finger drags it
-// (PortOptionsScrollBy) and it follows the cursor when keys or a pad move it.
-#define OPTIONS_TOP_CLEAR 40
-#define OPTIONS_BOTTOM_CLEAR 8
+// Options taller than the screen (touch screens' roomy rows; on PC since
+// the SOUND box) scrolls: a finger drags it (PortOptionsScrollBy) and it
+// follows the cursor when keys, a pad or the mouse wheel move it. On touch
+// screens it starts under the BACK button.
+#define OPTIONS_TOP_CLEAR (PortTouchEnabled() ? 40 : 0)
+#define OPTIONS_BOTTOM_CLEAR (PortTouchEnabled() ? 8 : 0)
 static int sOptionsScroll, sOptionsMaxScroll, sOptionsLastRow = -2;
 
 int PortOptionsScrollBy(int dy)
@@ -1152,10 +1211,12 @@ static void OptionsScrollFollow(int height)
         {
             int y = OPTIONS_TOP_CLEAR - sOptionsScroll + PortOptionsRowY(row) - 3;
 
-            if (y < OPTIONS_TOP_CLEAR)
+            if (row == PortOptionsRows() - 1)
+                sOptionsScroll = sOptionsMaxScroll;  // the last box's bottom too
+            else if (y < OPTIONS_TOP_CLEAR)
                 sOptionsScroll -= OPTIONS_TOP_CLEAR - y;
-            else if (y + 24 > height)
-                sOptionsScroll += y + 24 - height;
+            else if (y + (PortTouchEnabled() ? 24 : 16) > height)
+                sOptionsScroll += y + (PortTouchEnabled() ? 24 : 16) - height;
         }
     }
     if (sOptionsScroll > sOptionsMaxScroll)
@@ -1244,7 +1305,7 @@ void PortRenderBegin(uint32_t *canvas)
         if (gMain.mainState != STATE_OPTIONS)
             sOptionsScroll = 0, sOptionsLastRow = -2;
         sOptionsMaxScroll = 0;
-        if (PanelRows() && PortTouchEnabled())
+        if (PanelRows())
         {
             sOptionsMaxScroll = OPTIONS_TOP_CLEAR + PortOptionsPanelTop() + PortOptionsPanelHeight() + OPTIONS_BOTTOM_CLEAR - height;
             if (sOptionsMaxScroll > 0)
@@ -1689,8 +1750,19 @@ int PortCanvasToScreen(int cx, int cy, int *x, int *y)
         }
         return FALSE;
     }
-    *x = cx - sWindowX;
-    *y = cy - sWindowY;
+    if (sTableMode && sPauseSplit)
+    {
+        // Paused while the GBA screen is elsewhere (a scene, the center
+        // hole's roulette): the pause panel is drawn at its own spot, and
+        // that is all a click can hit then (issue #1: SAVE did nothing).
+        *x = cx - (PORT_TABLE_X + sPauseX);
+        *y = cy - (PORT_TABLE_Y + sPauseY);
+    }
+    else
+    {
+        *x = cx - sWindowX;
+        *y = cy - sWindowY;
+    }
     return *x >= 0 && *x < PORT_SCREEN_WIDTH && *y >= 0 && *y < PORT_SCREEN_HEIGHT;
 }
 

@@ -45,7 +45,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <SDL.h>
+#include "sdlhelp.h"
 #include "jvppbport.h"
 
 // The cell (a fraction of a game pixel).
@@ -407,8 +407,8 @@ static void MakeMasks(SDL_Renderer *renderer, int outW, int outH, float x0, floa
         SDL_UpdateTexture(sRows, NULL, rows, 4);
         SDL_SetTextureBlendMode(sCols, SDL_BLENDMODE_MOD);
         SDL_SetTextureBlendMode(sRows, SDL_BLENDMODE_MOD);
-        SDL_SetTextureScaleMode(sCols, SDL_ScaleModeNearest);
-        SDL_SetTextureScaleMode(sRows, SDL_ScaleModeNearest);
+        SDL_SetTextureScaleMode(sCols, SDL_SCALEMODE_NEAREST);
+        SDL_SetTextureScaleMode(sRows, SDL_SCALEMODE_NEAREST);
     }
     free(cols);
     free(rows);
@@ -421,19 +421,15 @@ static void MakeMasks(SDL_Renderer *renderer, int outW, int outH, float x0, floa
 
 static int MakeBig(SDL_Renderer *renderer, int w, int h, int k)
 {
-    SDL_RendererInfo info;
-
     if (sBig && sBigW == w * k && sBigH == h * k)
         return 1;
     if (sBig)
         SDL_DestroyTexture(sBig);
     sBig = NULL;
-    if (SDL_GetRendererInfo(renderer, &info) != 0 || !(info.flags & SDL_RENDERER_TARGETTEXTURE))
-        return 0;
     sBig = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w * k, h * k);
     if (!sBig)
         return 0;
-    SDL_SetTextureScaleMode(sBig, SDL_ScaleModeLinear);
+    SDL_SetTextureScaleMode(sBig, SDL_SCALEMODE_LINEAR);
     sBigW = w * k;
     sBigH = h * k;
     sK = k;
@@ -448,23 +444,22 @@ int PortLcdDraw(SDL_Renderer *renderer, SDL_Texture *picture, int w, int h, floa
                 int gx, int gy, int gw, int gh)
 {
     int outW, outH, logicalW, logicalH, k, maxK;
-    SDL_RendererInfo info;
-    SDL_FRect dst, gameDst;
-    SDL_Rect src, maskRect;
+    SDL_FRect dst, gameDst, src, maskF;
+    SDL_Rect maskRect;
 
     sHaveCorrection = 0;  // (until the masks are there: none without them)
     if (PortLcdFilter() == PORT_LCD_OFF || sBroken)
         return 0;
-    if (SDL_GetRendererOutputSize(renderer, &outW, &outH) != 0 || outW <= 0 || outH <= 0)
+    if (!SDL_GetRenderOutputSize(renderer, &outW, &outH) || outW <= 0 || outH <= 0)
         return 0;
     if (scale < 1.5f)
         return 0;  // no room for cells (and nothing to smooth)
 
     k = (int)ceilf(scale - 0.01f);
     maxK = 16;
-    if (SDL_GetRendererInfo(renderer, &info) == 0 && info.max_texture_width > 0)
+    if (PortMaxTextureSize(renderer) > 0)
     {
-        while (maxK > 1 && (w * maxK > info.max_texture_width || h * maxK > info.max_texture_height))
+        while (maxK > 1 && (w * maxK > PortMaxTextureSize(renderer) || h * maxK > PortMaxTextureSize(renderer)))
             maxK--;
     }
     if (k > maxK)
@@ -485,12 +480,12 @@ int PortLcdDraw(SDL_Renderer *renderer, SDL_Texture *picture, int w, int h, floa
     sHaveCorrection = 1;
 
     // The window's pixels from here on (the logical size is put back after).
-    SDL_RenderGetLogicalSize(renderer, &logicalW, &logicalH);
-    SDL_RenderSetLogicalSize(renderer, 0, 0);
+    PortGetLogicalSize(renderer, &logicalW, &logicalH);
+    PortSetLogicalSize(renderer, 0, 0);
 
     SDL_SetRenderTarget(renderer, sBig);
     SDL_SetTextureBlendMode(picture, SDL_BLENDMODE_NONE);
-    SDL_RenderCopy(renderer, picture, NULL, NULL);
+    SDL_RenderTexture(renderer, picture, NULL, NULL);
     SDL_SetRenderTarget(renderer, NULL);
 
     SDL_SetRenderDrawColor(renderer, (gPortWindowBarColor >> 16) & 0xFF, (gPortWindowBarColor >> 8) & 0xFF,
@@ -502,7 +497,7 @@ int PortLcdDraw(SDL_Renderer *renderer, SDL_Texture *picture, int w, int h, floa
     dst = (SDL_FRect){x0, y0, w * scale, h * scale};
     SDL_SetTextureBlendMode(sBig, SDL_BLENDMODE_NONE);
     SDL_SetTextureAlphaMod(sBig, 255);
-    SDL_RenderCopyF(renderer, sBig, NULL, &dst);
+    SDL_RenderTexture(renderer, sBig, NULL, &dst);
 
     // The cells, over the game's canvas only (whole window pixels: the
     // masks already hold the partly covered edges).
@@ -516,21 +511,22 @@ int PortLcdDraw(SDL_Renderer *renderer, SDL_Texture *picture, int w, int h, floa
     if (maskRect.y + maskRect.h > outH) maskRect.h = outH - maskRect.y;
     if (maskRect.w > 0 && maskRect.h > 0)
     {
-        src = (SDL_Rect){maskRect.x, 0, maskRect.w, 1};
-        SDL_RenderCopy(renderer, sCols, &src, &maskRect);
-        src = (SDL_Rect){0, maskRect.y, 1, maskRect.h};
-        SDL_RenderCopy(renderer, sRows, &src, &maskRect);
+        SDL_RectToFRect(&maskRect, &maskF);
+        src = (SDL_FRect){(float)maskRect.x, 0, (float)maskRect.w, 1};
+        SDL_RenderTexture(renderer, sCols, &src, &maskF);
+        src = (SDL_FRect){0, (float)maskRect.y, 1, (float)maskRect.h};
+        SDL_RenderTexture(renderer, sRows, &src, &maskF);
         if (sAdd > 0)
         {
-            src = (SDL_Rect){gx * sK, gy * sK, gw * sK, gh * sK};
+            src = (SDL_FRect){(float)(gx * sK), (float)(gy * sK), (float)(gw * sK), (float)(gh * sK)};
             gameDst = (SDL_FRect){x0 + gx * scale, y0 + gy * scale, gw * scale, gh * scale};
             SDL_SetTextureBlendMode(sBig, SDL_BLENDMODE_ADD);
             SDL_SetTextureAlphaMod(sBig, Byte(sAdd));
-            SDL_RenderCopyF(renderer, sBig, &src, &gameDst);
+            SDL_RenderTexture(renderer, sBig, &src, &gameDst);
         }
     }
 
-    SDL_RenderSetLogicalSize(renderer, logicalW, logicalH);
+    PortSetLogicalSize(renderer, logicalW, logicalH);
     return 1;
 }
 
@@ -540,14 +536,14 @@ void PortLcdSaveWindow(SDL_Renderer *renderer, const char *path)
     int w, h, logicalW, logicalH;
     SDL_Surface *surface;
 
-    if (SDL_GetRendererOutputSize(renderer, &w, &h) != 0)
+    if (!SDL_GetRenderOutputSize(renderer, &w, &h))
         return;
     // (SDL reads from the viewport's corner: the whole window, please.)
-    SDL_RenderGetLogicalSize(renderer, &logicalW, &logicalH);
-    SDL_RenderSetLogicalSize(renderer, 0, 0);
-    surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-    if (surface && SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888, surface->pixels, surface->pitch) == 0)
+    PortGetLogicalSize(renderer, &logicalW, &logicalH);
+    PortSetLogicalSize(renderer, 0, 0);
+    surface = SDL_RenderReadPixels(renderer, NULL);  // (SDL3: a new surface, in the renderer's own format)
+    if (surface)
         SDL_SaveBMP(surface, path);
-    SDL_FreeSurface(surface);
-    SDL_RenderSetLogicalSize(renderer, logicalW, logicalH);
+    SDL_DestroySurface(surface);
+    PortSetLogicalSize(renderer, logicalW, logicalH);
 }

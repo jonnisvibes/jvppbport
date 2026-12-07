@@ -60,7 +60,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "global.h"
 #include "main.h"
 #include "constants/fields.h"
@@ -932,7 +932,7 @@ static int AsMouse(SDL_Event *event, int type, float x, float y)
 
     memset(&out, 0, sizeof(out));
     out.type = type;
-    if (type == SDL_MOUSEMOTION)
+    if (type == SDL_EVENT_MOUSE_MOTION)
     {
         out.motion.which = SDL_TOUCH_MOUSEID;
         out.motion.x = mx;
@@ -943,7 +943,7 @@ static int AsMouse(SDL_Event *event, int type, float x, float y)
     {
         out.button.which = SDL_TOUCH_MOUSEID;
         out.button.button = SDL_BUTTON_LEFT;
-        out.button.state = type == SDL_MOUSEBUTTONDOWN ? SDL_PRESSED : SDL_RELEASED;
+        out.button.down = type == SDL_EVENT_MOUSE_BUTTON_DOWN;
         out.button.clicks = 1;
         out.button.x = mx;
         out.button.y = my;
@@ -958,9 +958,9 @@ static int ClickAt(SDL_Event *event, float x, float y)
 {
     SDL_Event down;
 
-    AsMouse(&down, SDL_MOUSEBUTTONDOWN, x, y);
+    AsMouse(&down, SDL_EVENT_MOUSE_BUTTON_DOWN, x, y);
     PortInputEvent(&down);
-    return AsMouse(event, SDL_MOUSEBUTTONUP, x, y);
+    return AsMouse(event, SDL_EVENT_MOUSE_BUTTON_UP, x, y);
 }
 
 // A menu finger moved: past SWIPE_MIN it's a swipe along the way it went,
@@ -993,16 +993,16 @@ static void MenuSwipe(int i, float x, float y)
     if (steps == sFingers[i].steps)
         return;
     memset(&wheel, 0, sizeof(wheel));
-    wheel.type = SDL_MOUSEWHEEL;
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
     wheel.wheel.which = SDL_TOUCH_MOUSEID;
     if (sFingers[i].axis)
-        wheel.wheel.y = steps - sFingers[i].steps;
+        wheel.wheel.y = (float)(wheel.wheel.integer_y = steps - sFingers[i].steps);
     else
-        wheel.wheel.x = steps - sFingers[i].steps;
+        wheel.wheel.x = (float)(wheel.wheel.integer_x = steps - sFingers[i].steps);
     sFingers[i].steps = steps;
     PortInputEvent(&wheel);
     if (getenv("JVPPBPORT_MOUSE_TRACE"))
-        fprintf(stderr, "touch: swipe %s %d on frame %u\n", sFingers[i].axis ? "up/down" : "across", wheel.wheel.x + wheel.wheel.y, PortCurrentFrame());
+        fprintf(stderr, "touch: swipe %s %d on frame %u\n", sFingers[i].axis ? "up/down" : "across", wheel.wheel.integer_x + wheel.wheel.integer_y, PortCurrentFrame());
 }
 
 // The Mart's / Evolution Select's arrow buttons: Left or Right once (as a
@@ -1012,9 +1012,9 @@ static void ShopArrow(int dir)
     SDL_Event wheel;
 
     memset(&wheel, 0, sizeof(wheel));
-    wheel.type = SDL_MOUSEWHEEL;
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
     wheel.wheel.which = SDL_TOUCH_MOUSEID;
-    wheel.wheel.x = dir;
+    wheel.wheel.x = (float)(wheel.wheel.integer_x = dir);
     PortInputEvent(&wheel);
 }
 
@@ -1024,9 +1024,9 @@ static void ShopArrowUpDown(int dir)
     SDL_Event wheel;
 
     memset(&wheel, 0, sizeof(wheel));
-    wheel.type = SDL_MOUSEWHEEL;
+    wheel.type = SDL_EVENT_MOUSE_WHEEL;
     wheel.wheel.which = SDL_TOUCH_MOUSEID;
-    wheel.wheel.y = dir;
+    wheel.wheel.y = (float)(wheel.wheel.integer_y = dir);
     PortInputEvent(&wheel);
 }
 
@@ -1043,12 +1043,12 @@ int PortTouchEvent(SDL_Event *event)
         return 1;
     switch (event->type)
     {
-    case SDL_FINGERDOWN:
+    case SDL_EVENT_FINGER_DOWN:
         PortWindowToPicture(event->tfinger.x, event->tfinger.y, &x, &y);
-        if (sFingerCount == MAX_FINGERS || FindFinger(event->tfinger.fingerId) >= 0)
+        if (sFingerCount == MAX_FINGERS || FindFinger(event->tfinger.fingerID) >= 0)
             return 0;
         i = sFingerCount++;
-        sFingers[i].id = event->tfinger.fingerId;
+        sFingers[i].id = event->tfinger.fingerID;
         sFingers[i].zone = ZoneAt(x, y);
         sFingers[i].x0 = x;
         sFingers[i].y0 = y;
@@ -1068,11 +1068,11 @@ int PortTouchEvent(SDL_Event *event)
                 SDL_Event point;
 
                 sFingers[i].held = TRUE;
-                AsMouse(&point, SDL_MOUSEMOTION, x, y);
+                AsMouse(&point, SDL_EVENT_MOUSE_MOTION, x, y);
                 PortInputEvent(&point);
-                return AsMouse(event, SDL_MOUSEBUTTONDOWN, x, y);
+                return AsMouse(event, SDL_EVENT_MOUSE_BUTTON_DOWN, x, y);
             }
-            return AsMouse(event, SDL_MOUSEMOTION, x, y);
+            return AsMouse(event, SDL_EVENT_MOUSE_MOTION, x, y);
         }
         if (sFingers[i].zone == ZONE_PAUSE)
             sPausePressed = TRUE;
@@ -1081,17 +1081,17 @@ int PortTouchEvent(SDL_Event *event)
         if (sFingers[i].zone == ZONE_UP || sFingers[i].zone == ZONE_DOWN)
             ShopArrowUpDown(sFingers[i].zone == ZONE_UP ? 1 : -1);
         return 0;
-    case SDL_FINGERMOTION:
+    case SDL_EVENT_FINGER_MOTION:
         PortWindowToPicture(event->tfinger.x, event->tfinger.y, &x, &y);
-        i = FindFinger(event->tfinger.fingerId);
+        i = FindFinger(event->tfinger.fingerID);
         if (i < 0)
             return 0;
         if (sFingers[i].held)
-            return AsMouse(event, SDL_MOUSEMOTION, x, y);
+            return AsMouse(event, SDL_EVENT_MOUSE_MOTION, x, y);
         if (sFingers[i].zone == ZONE_MENU)
         {
             MenuSwipe(i, x, y);
-            return sFingers[i].used ? 0 : AsMouse(event, SDL_MOUSEMOTION, x, y);
+            return sFingers[i].used ? 0 : AsMouse(event, SDL_EVENT_MOUSE_MOTION, x, y);
         }
         // ZONES: a flipper finger swipes to tilt too.
         if (sFingers[i].zone == ZONE_SWIPE
@@ -1112,9 +1112,10 @@ int PortTouchEvent(SDL_Event *event)
             }
         }
         return 0;
-    case SDL_FINGERUP:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:  // (SDL3: the system took the touch away) as a lift
         PortWindowToPicture(event->tfinger.x, event->tfinger.y, &x, &y);
-        i = FindFinger(event->tfinger.fingerId);
+        i = FindFinger(event->tfinger.fingerID);
         if (i < 0)
             return 0;
         {
@@ -1123,23 +1124,23 @@ int PortTouchEvent(SDL_Event *event)
             TouchLog(i, "up", x, y);
             sFingers[i] = sFingers[--sFingerCount];
             if (held)
-                return AsMouse(event, SDL_MOUSEBUTTONUP, x, y);
+                return AsMouse(event, SDL_EVENT_MOUSE_BUTTON_UP, x, y);
             // A tap: in a menu, or on the table while playing (A for the
             // game's prompts; mouse.c presses A for a click there).
             if ((zone == ZONE_MENU || zone == ZONE_SWIPE) && !swiped)
                 return ClickAt(event, x, y);
         }
         return 0;
-    case SDL_MOUSEMOTION:
+    case SDL_EVENT_MOUSE_MOTION:
         if (event->motion.which == SDL_TOUCH_MOUSEID)
             return 0;  // SDL's own copy of a finger
         event->motion.x -= CanvasX();
         event->motion.y -= CanvasY();
         return 1;
-    case SDL_MOUSEWHEEL:
+    case SDL_EVENT_MOUSE_WHEEL:
         return event->wheel.which != SDL_TOUCH_MOUSEID;
-    case SDL_MOUSEBUTTONDOWN:
-    case SDL_MOUSEBUTTONUP:
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
         if (event->button.which == SDL_TOUCH_MOUSEID)
             return 0;
         event->button.x -= CanvasX();
@@ -1170,8 +1171,8 @@ static void RunFingerScript(void)
         if (sscanf(p, "%u:%7[a-z]:%f:%f", &frame, kind, &x, &y) != 4 || frame != PortCurrentFrame())
             continue;
         memset(&event, 0, sizeof(event));
-        event.type = strcmp(kind, "down") == 0 ? SDL_FINGERDOWN : strcmp(kind, "up") == 0 ? SDL_FINGERUP : SDL_FINGERMOTION;
-        event.tfinger.fingerId = 1;
+        event.type = strcmp(kind, "down") == 0 ? SDL_EVENT_FINGER_DOWN : strcmp(kind, "up") == 0 ? SDL_EVENT_FINGER_UP : SDL_EVENT_FINGER_MOTION;
+        event.tfinger.fingerID = 1;
         event.tfinger.x = x / sScreenW;
         event.tfinger.y = y / sScreenH;
         if (PortTouchEvent(&event))
@@ -1204,7 +1205,7 @@ void PortTouchReset(void)
         {
             SDL_Event up;
 
-            AsMouse(&up, SDL_MOUSEBUTTONUP, sFingers[i].x0, sFingers[i].y0);
+            AsMouse(&up, SDL_EVENT_MOUSE_BUTTON_UP, sFingers[i].x0, sFingers[i].y0);
             PortInputEvent(&up);
         }
     }

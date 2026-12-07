@@ -16,7 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -112,7 +112,7 @@ static void Draw(int preparing)
     CenterText(196, "PPB RUBY & SAPPHIRE (GBA)", COLOR_DIM, 1);
     if (preparing)
     {
-        int pos = (SDL_GetTicks() / 8) % (sButton.w + 40) - 40;
+        int pos = (int)((SDL_GetTicks() / 8) % (sButton.w + 40)) - 40;
 
         CenterText(240, "PREPARING THE TABLES...", COLOR_TITLE, 1);
         FillBox(sButton.x - 2, 306, sButton.w + 4, 14, COLOR_DIM);
@@ -227,9 +227,9 @@ static void SaveShot(void)
 
     if (saved++)
         return;
-    surface = SDL_CreateRGBSurfaceWithFormatFrom(sCanvas, W, H, 32, W * 4, SDL_PIXELFORMAT_ARGB8888);
+    surface = SDL_CreateSurfaceFrom(W, H, SDL_PIXELFORMAT_ARGB8888, sCanvas, W * 4);
     SDL_SaveBMP(surface, PortDataPath(path, sizeof(path), "setup.bmp"));
-    SDL_FreeSurface(surface);
+    SDL_DestroySurface(surface);
     if (getenv("JVPPBPORT_EXIT"))
         exit(0);
 }
@@ -254,23 +254,22 @@ static void AskForRom(void)
         {
             switch (event.type)
             {
-            case SDL_DROPFILE:
-                ready = TryRom(event.drop.file);
+            case SDL_EVENT_DROP_FILE:
+                ready = TryRom(event.drop.data);  // (SDL3: SDL's own string, not freed here)
 #ifdef __ANDROID__
-                PortAndroidPickedFileDone(event.drop.file);
+                PortAndroidPickedFileDone(event.drop.data);
 #endif
-                SDL_free(event.drop.file);
                 break;
-            case SDL_MOUSEMOTION:
-                sHover = InButton(event.motion.x, event.motion.y);
+            case SDL_EVENT_MOUSE_MOTION:
+                sHover = InButton((int)event.motion.x, (int)event.motion.y);
                 break;
-            case SDL_MOUSEBUTTONUP:
-                if (event.button.button == SDL_BUTTON_LEFT && InButton(event.button.x, event.button.y))
+            case SDL_EVENT_MOUSE_BUTTON_UP:
+                if (event.button.button == SDL_BUTTON_LEFT && InButton((int)event.button.x, (int)event.button.y))
                     ready = ChooseFile();
                 break;
-            case SDL_KEYDOWN:
-                if (!event.key.repeat && !(event.key.keysym.mod & KMOD_ALT)
-                    && (event.key.keysym.sym == SDLK_RETURN || event.key.keysym.sym == SDLK_SPACE))
+            case SDL_EVENT_KEY_DOWN:
+                if (!event.key.repeat && !(event.key.mod & SDL_KMOD_ALT)
+                    && (event.key.key == SDLK_RETURN || event.key.key == SDLK_SPACE))
                     ready = ChooseFile();
                 break;
             }

@@ -23,7 +23,7 @@ void PortAndroidFinish(void)
 #include <stdlib.h>
 #include <string.h>
 #include <jni.h>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "jvppbport.h"
 
 // The name the Java side gives its copy of the picked file (in the app's cache folder).
@@ -33,8 +33,8 @@ void PortAndroidFinish(void)
 // boolean (arg >= 0), and returns nothing.
 static void CallActivity(const char *method, int arg)
 {
-    JNIEnv *env = SDL_AndroidGetJNIEnv();
-    jobject activity = SDL_AndroidGetActivity();
+    JNIEnv *env = SDL_GetAndroidJNIEnv();
+    jobject activity = SDL_GetAndroidActivity();
     jclass cls;
     jmethodID id;
 
@@ -65,7 +65,7 @@ void PortAndroidFinish(void)
 
 // Opens Android's file picker. The Java side copies the chosen file into the
 // app's cache folder and hands it over as if dropped on the window
-// (SDL_DROPFILE), so the setup screen takes it like a dropped file.
+// (SDL_EVENT_DROP_FILE), so the setup screen takes it like a dropped file.
 void PortAndroidPickRom(void)
 {
     CallActivity("pickRom", -1);
@@ -86,7 +86,7 @@ void PortAndroidPickedFileDone(const char *path)
 void PortAndroidTestEnv(void)
 {
     char path[1024], line[1024];
-    const char *dir = SDL_AndroidGetExternalStoragePath();
+    const char *dir = SDL_GetAndroidExternalStoragePath();
     FILE *f;
 
     if (!dir)
@@ -120,8 +120,8 @@ void PortAndroidVibrate(int on)
 // pads SDL can't rumble itself). Returns 1 if a controller has one.
 int PortAndroidPadVibrate(int on)
 {
-    JNIEnv *env = SDL_AndroidGetJNIEnv();
-    jobject activity = SDL_AndroidGetActivity();
+    JNIEnv *env = SDL_GetAndroidJNIEnv();
+    jobject activity = SDL_GetAndroidActivity();
     jclass cls;
     jmethodID id;
     int done = 0;

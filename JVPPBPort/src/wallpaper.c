@@ -27,7 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <SDL.h>
+#include "sdlhelp.h"
 #include "global.h"
 #include "jvppbport.h"
 
@@ -72,27 +72,27 @@ static void Forget(void)
 // The whole file, or NULL (*size 0 if it isn't there).
 static unsigned char *ReadFile(const char *path, Sint64 *size)
 {
-    SDL_RWops *rw = SDL_RWFromFile(path, "rb");
+    SDL_IOStream *rw = SDL_IOFromFile(path, "rb");
     unsigned char *data;
 
     *size = 0;
     if (!rw)
         return NULL;
-    *size = SDL_RWsize(rw);
+    *size = SDL_GetIOSize(rw);
     if (*size <= 0 || *size > MAX_FILE_BYTES)
     {
-        SDL_RWclose(rw);
+        SDL_CloseIO(rw);
         if (*size <= 0)
             *size = -1;  // there, but empty or unreadable
         return NULL;
     }
     data = malloc((size_t)*size);
-    if (data && SDL_RWread(rw, data, 1, (size_t)*size) != (size_t)*size)
+    if (data && SDL_ReadIO(rw, data, (size_t)*size) != (size_t)*size)
     {
         free(data);
         data = NULL;
     }
-    SDL_RWclose(rw);
+    SDL_CloseIO(rw);
     return data;
 }
 
@@ -138,19 +138,18 @@ static void Load(SDL_Renderer *renderer, int outW, int outH)
     int w, h, n, maxW = MAX_SIDE, maxH = MAX_SIDE, screen = outW > outH ? outW : outH;
     Uint32 sideW, sideH;
     Uint64 hash;
-    SDL_RendererInfo info;
     SDL_Texture *texture;
-    SDL_Window *window = SDL_RenderGetWindow(renderer);
-    SDL_DisplayMode desktop;
+    SDL_Window *window = SDL_GetRenderWindow(renderer);
+    const SDL_DisplayMode *desktop = window ? SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window)) : NULL;
 
     // Measured against the monitor, not the window, so a picture loaded in a
     // small window is still sharp once the window is maximized or fullscreen.
-    if (window && SDL_GetDesktopDisplayMode(SDL_GetWindowDisplayIndex(window), &desktop) == 0)
+    if (desktop)
     {
-        if (desktop.w > screen)
-            screen = desktop.w;
-        if (desktop.h > screen)
-            screen = desktop.h;
+        if (desktop->w > screen)
+            screen = desktop->w;
+        if (desktop->h > screen)
+            screen = desktop->h;
     }
 
     PortDataPath(path, sizeof(path), "wallpaper.png");
@@ -202,12 +201,12 @@ static void Load(SDL_Renderer *renderer, int outW, int outH)
     // Smaller copies for pictures far bigger than the screen (smoothing a
     // picture down to under half its size skips pixels) or than the
     // graphics card's textures can be.
-    if (SDL_GetRendererInfo(renderer, &info) == 0 && info.max_texture_width > 0)
-        maxW = info.max_texture_width, maxH = info.max_texture_height;
+    if (PortMaxTextureSize(renderer) > 0)
+        maxW = maxH = PortMaxTextureSize(renderer);
     while ((w > maxW || h > maxH || (w >= 2 * screen && h >= 2 * screen)) && (w > 1 || h > 1))
         pixels = Halve(pixels, &w, &h);
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
-    if (!texture || SDL_UpdateTexture(texture, NULL, pixels, w * 4) != 0)
+    if (!texture || !SDL_UpdateTexture(texture, NULL, pixels, w * 4))
     {
         snprintf(message, sizeof(message), "wallpaper.png not loaded: no texture (%s)", SDL_GetError());
         Log(message);
@@ -217,7 +216,7 @@ static void Load(SDL_Renderer *renderer, int outW, int outH)
         return;
     }
     stbi_image_free(pixels);
-    SDL_SetTextureScaleMode(texture, SDL_ScaleModeLinear);
+    SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);  // see-through parts show black
     sWallpaper = texture;
     sWallpaperRenderer = renderer;
@@ -263,10 +262,10 @@ void PortWallpaperDraw(SDL_Renderer *renderer, float px, float py, float pw, flo
     float sw, sh, s;
     SDL_FRect dst, game = {px, py, pw, ph};
 
-    if (!sShown || SDL_GetRendererOutputSize(renderer, &outW, &outH) != 0)
+    if (!sShown || !SDL_GetRenderOutputSize(renderer, &outW, &outH))
         return;
-    SDL_RenderGetLogicalSize(renderer, &logicalW, &logicalH);
-    SDL_RenderSetLogicalSize(renderer, 0, 0);  // window pixels
+    PortGetLogicalSize(renderer, &logicalW, &logicalH);
+    PortSetLogicalSize(renderer, 0, 0);  // window pixels
     // Its size on the screen as seen: turned a quarter with Tate.
     sw = (float)(tate ? sWallH : sWallW);
     sh = (float)(tate ? sWallW : sWallH);
@@ -278,11 +277,11 @@ void PortWallpaperDraw(SDL_Renderer *renderer, float px, float py, float pw, flo
     // Tate ON puts the game's top at the window's left (a quarter turn
     // anticlockwise, platform.c), REVERSE at the right. SDL turns clockwise
     // around the rectangle's middle.
-    SDL_RenderCopyExF(renderer, sWallpaper, NULL, &dst,
+    SDL_RenderTextureRotated(renderer, sWallpaper, NULL, &dst,
                       tate == PORT_TATE_ON ? -90.0 : tate == PORT_TATE_REVERSE ? 90.0 : 0.0, NULL, SDL_FLIP_NONE);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-    SDL_RenderFillRectF(renderer, &game);
+    SDL_RenderFillRect(renderer, &game);
     if (logicalW > 0 && logicalH > 0)
-        SDL_RenderSetLogicalSize(renderer, logicalW, logicalH);
+        PortSetLogicalSize(renderer, logicalW, logicalH);
 }
 #endif

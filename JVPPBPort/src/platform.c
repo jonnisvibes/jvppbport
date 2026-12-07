@@ -11,8 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <SDL.h>
-#include <SDL_syswm.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>  // main() becomes SDL's entry point where needed (Windows, Android)
 #ifdef __ANDROID__
 #include <unistd.h>
 #endif
@@ -66,9 +66,21 @@ static SDL_Rect sNormalRect;  // the window when neither maximized nor fullscree
 // window, sound or input at all: it only runs the game.
 static int sHeadless;
 
+#ifdef __ANDROID__
+static bool SDLCALL LifecycleWatch(void *userdata, SDL_Event *event);
+#endif
+
 static int IsFullscreen(void)
 {
-    return (SDL_GetWindowFlags(sWindow) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
+    return (SDL_GetWindowFlags(sWindow) & SDL_WINDOW_FULLSCREEN) != 0;
+}
+
+// The screen the window is on (the main screen if that's unknown).
+static SDL_DisplayID WindowDisplay(void)
+{
+    SDL_DisplayID display = sWindow ? SDL_GetDisplayForWindow(sWindow) : 0;
+
+    return display ? display : SDL_GetPrimaryDisplay();
 }
 
 // Options -> SCREEN -> SCALE ([Display] Scale in jvppbport.ini: Fill, Snap
@@ -117,7 +129,7 @@ int PortScaleMin(void)
 int PortScaleMax(void)
 {
     SDL_Rect bounds;
-    int display = sWindow ? SDL_GetWindowDisplayIndex(sWindow) : 0, n;
+    int n;
 
     if (PortTouchEnabled())
     {
@@ -126,7 +138,7 @@ int PortScaleMax(void)
         PortTouchScaleRange(&min, &n);
         return n;
     }
-    if (SDL_GetDisplayBounds(display < 0 ? 0 : display, &bounds) != 0)
+    if (!SDL_GetDisplayBounds(WindowDisplay(), &bounds))
         return 1;
     n = bounds.w / sPicW < bounds.h / sPicH ? bounds.w / sPicW : bounds.h / sPicH;
     return n < 1 ? 1 : n > MAX_SCALE ? MAX_SCALE : n;
@@ -137,7 +149,7 @@ int PortScaleMax(void)
 static void ResizeWindowAroundMiddle(int w, int h)
 {
     SDL_Rect usable;
-    int x, y, oldW, oldH, display;
+    int x, y, oldW, oldH;
 
     if (SDL_GetWindowFlags(sWindow) & SDL_WINDOW_MAXIMIZED)
         SDL_RestoreWindow(sWindow);
@@ -145,8 +157,7 @@ static void ResizeWindowAroundMiddle(int w, int h)
     SDL_GetWindowSize(sWindow, &oldW, &oldH);
     x += oldW / 2 - w / 2;
     y += oldH / 2 - h / 2;
-    display = SDL_GetWindowDisplayIndex(sWindow);
-    if (SDL_GetDisplayUsableBounds(display < 0 ? 0 : display, &usable) == 0)
+    if (SDL_GetDisplayUsableBounds(WindowDisplay(), &usable))
     {
         if (x + w > usable.x + usable.w)
             x = usable.x + usable.w - w;
@@ -240,11 +251,11 @@ void PortSetTate(int mode)
     {
         // The window turned too, made smaller if that doesn't fit the screen.
         SDL_Rect usable;
-        int w, h, display = SDL_GetWindowDisplayIndex(sWindow), t;
+        int w, h, t;
 
         SDL_GetWindowSize(sWindow, &w, &h);
         t = w, w = h, h = t;
-        if (SDL_GetDisplayUsableBounds(display < 0 ? 0 : display, &usable) == 0)
+        if (SDL_GetDisplayUsableBounds(WindowDisplay(), &usable))
         {
             if (w > usable.w)
                 h = h * usable.w / w, w = usable.w;
@@ -300,35 +311,47 @@ static void PictureRect(int outW, int outH, int w, int h, float *x, float *y, fl
     *y = floorf((outH - h * fit) / 2);
 }
 
-// Tells SDL where the picture is (it maps the mouse and fingers with it):
-// its own centered fit for FILL, the whole-number scale otherwise.
-static void ApplyView(int w, int h, float x, float y, float scale)
-{
-    SDL_RenderSetLogicalSize(sRenderer, w, h);
-    if (scale == (int)scale && fmodf(x, scale) == 0 && fmodf(y, scale) == 0)
-    {
-        SDL_Rect view = {(int)(x / scale), (int)(y / scale), w, h};
+// Where the picture was last drawn, in window pixels: its top-left corner
+// and scale. The mouse and fingers are mapped back through it
+// (WindowToPicture); the picture is drawn there (PortPresent).
+static float sViewX, sViewY, sViewScale = 1;
 
-        SDL_RenderSetScale(sRenderer, scale, scale);
-        SDL_RenderSetViewport(sRenderer, &view);
-    }
+static void SetView(float x, float y, float scale)
+{
+    sViewX = x;
+    sViewY = y;
+    sViewScale = scale > 0 ? scale : 1;
+}
+
+// A point in window coordinates, as the picture's pixels (SDL2's logical
+// size did this; SDL3 leaves it to us).
+static void WindowToPicture(float wx, float wy, float *x, float *y)
+{
+    float density = sWindow ? SDL_GetWindowPixelDensity(sWindow) : 1;
+
+    if (density <= 0)
+        density = 1;
+    *x = (wx * density - sViewX) / sViewScale;
+    *y = (wy * density - sViewY) / sViewScale;
 }
 
 // The window's top edge (where it can be grabbed) is on some screen, and
 // enough of it to see.
 static int PlaceOnScreen(const SDL_Rect *r)
 {
-    int i, n = SDL_GetNumVideoDisplays();
+    int i, n = 0, found = FALSE;
+    SDL_DisplayID *displays = SDL_GetDisplays(&n);
 
-    for (i = 0; i < n; i++)
+    for (i = 0; displays && i < n && !found; i++)
     {
         SDL_Rect screen, top = { r->x, r->y, r->w, 32 }, both;
 
-        if (SDL_GetDisplayUsableBounds(i, &screen) == 0 && SDL_IntersectRect(&top, &screen, &both)
+        if (SDL_GetDisplayUsableBounds(displays[i], &screen) && SDL_GetRectIntersection(&top, &screen, &both)
             && both.w >= 64 && both.h >= 16)
-            return TRUE;
+            found = TRUE;
     }
-    return FALSE;
+    SDL_free(displays);
+    return found;
 }
 
 // The texture the picture is copied to, w x h.
@@ -358,7 +381,7 @@ static void SaveWindowSettings(void)
     PortSettingSetInt("Window", "Width", sNormalRect.w);
     PortSettingSetInt("Window", "Height", sNormalRect.h);
     PortSettingSetInt("Window", "Maximized", (flags & SDL_WINDOW_MAXIMIZED) != 0);
-    PortSettingSetInt("Window", "Fullscreen", (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0);
+    PortSettingSetInt("Window", "Fullscreen", (flags & SDL_WINDOW_FULLSCREEN) != 0);
     PortSettingsSave();
 }
 
@@ -372,10 +395,33 @@ static void FitToWindow(void)
     SDL_GetWindowSize(sWindow, &w, &h);
     PortTouchSetWindow(w, h);
     PortTouchScreenSize(&w, &h);
-    SDL_RenderSetLogicalSize(sRenderer, w, h);
     EnsureTexture(w, h);
 }
 #endif
+
+// A window at x, y (or SDL_WINDOWPOS_CENTERED), w x h, and its renderer.
+// Textures are drawn with the nearest pixel unless told otherwise (SDL2's
+// default; SDL3's is smoothed).
+static void OpenWindow(int x, int y, int w, int h, SDL_WindowFlags flags)
+{
+    SDL_PropertiesID props = SDL_CreateProperties();
+
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, PORT_NAME);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, x);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, y);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, w);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, h);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, flags);
+    sWindow = SDL_CreateWindowWithProperties(props);
+    SDL_DestroyProperties(props);
+    sRenderer = sWindow ? SDL_CreateRenderer(sWindow, NULL) : NULL;
+    if (!sWindow || !sRenderer)
+    {
+        fprintf(stderr, "JVPPBPort: could not open a window: %s\n", SDL_GetError());
+        exit(1);
+    }
+    SDL_SetDefaultTextureScaleMode(sRenderer, SDL_SCALEMODE_NEAREST);
+}
 
 static void InitWindow(void)
 {
@@ -389,9 +435,9 @@ static void InitWindow(void)
 
     sHiddenWindow = hidden;
 
-    // Draw at the screen's real resolution on Windows with display scaling
-    // (otherwise Windows stretches the window and blurs it).
-    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+    // (SDL3 draws at the screen's real resolution on Windows with display
+    // scaling by itself, its window sizes in real pixels, as SDL2 did with
+    // the per-monitor DPI hint.)
 #ifdef __ANDROID__
     // Portrait only, the system bars hidden, and Back is a game key (input.c)
     // instead of closing the app.
@@ -404,19 +450,14 @@ static void InitWindow(void)
     // the game is saved first, then waits itself (InBackground).
     SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
 #endif
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0)
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
     {
         fprintf(stderr, "JVPPBPort: SDL_Init failed: %s\n", SDL_GetError());
         exit(1);
     }
 #ifdef __ANDROID__
-    sWindow = SDL_CreateWindow(PORT_NAME, 0, 0, 0, 0, SDL_WINDOW_FULLSCREEN);
-    sRenderer = SDL_CreateRenderer(sWindow, -1, SDL_RENDERER_ACCELERATED);
-    if (!sWindow || !sRenderer)
-    {
-        fprintf(stderr, "JVPPBPort: could not open a window: %s\n", SDL_GetError());
-        exit(1);
-    }
+    SDL_AddEventWatch(LifecycleWatch, NULL);
+    OpenWindow(0, 0, 0, 0, SDL_WINDOW_FULLSCREEN);
     FitToWindow();
     (void)hidden;
     return;
@@ -429,11 +470,9 @@ static void InitWindow(void)
         PortTouchTestWindow(&w, &h);
         PortTouchSetWindow(w, h);
         PortTouchScreenSize(&width, &height);
-        windowHeight = SDL_GetDisplayUsableBounds(0, &usable) == 0 ? usable.h * 9 / 10 : height * 2;
+        windowHeight = SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable) ? usable.h * 9 / 10 : height * 2;
         windowWidth = windowHeight * width / height;
-        sWindow = SDL_CreateWindow(PORT_NAME, x, y, windowWidth, windowHeight, hidden ? SDL_WINDOW_HIDDEN : 0);
-        sRenderer = SDL_CreateRenderer(sWindow, -1, 0);
-        SDL_RenderSetLogicalSize(sRenderer, width, height);
+        OpenWindow(x, y, windowWidth, windowHeight, hidden ? SDL_WINDOW_HIDDEN : 0);
         EnsureTexture(width, height);
         return;
     }
@@ -446,7 +485,7 @@ static void InitWindow(void)
         sPicW = width, sPicH = height;
     }
     // Default: as large as fits on the main screen (at most 3x), keeping the shape.
-    if (SDL_GetDisplayUsableBounds(0, &usable) == 0)
+    if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable))
     {
         if (windowHeight > usable.h * 9 / 10)
         {
@@ -477,14 +516,7 @@ static void InitWindow(void)
         windowWidth = width * PortScaleMode();
         windowHeight = height * PortScaleMode();
     }
-    sWindow = SDL_CreateWindow(PORT_NAME, x, y, windowWidth, windowHeight,
-                               SDL_WINDOW_RESIZABLE | (hidden ? SDL_WINDOW_HIDDEN : 0));
-    sRenderer = SDL_CreateRenderer(sWindow, -1, 0);
-    if (!sWindow || !sRenderer)
-    {
-        fprintf(stderr, "JVPPBPort: could not open a window: %s\n", SDL_GetError());
-        exit(1);
-    }
+    OpenWindow(x, y, windowWidth, windowHeight, SDL_WINDOW_RESIZABLE | (hidden ? SDL_WINDOW_HIDDEN : 0));
     SDL_GetWindowPosition(sWindow, &sNormalRect.x, &sNormalRect.y);
     SDL_GetWindowSize(sWindow, &sNormalRect.w, &sNormalRect.h);
     // Maximized and fullscreen happen on the screen the window was put on
@@ -492,20 +524,20 @@ static void InitWindow(void)
     if (PortSettingGetInt("Window", "Maximized", 0) && !hidden)
         SDL_MaximizeWindow(sWindow);
     if (PortSettingGetInt("Window", "Fullscreen", 0) && !hidden)
-        SDL_SetWindowFullscreen(sWindow, SDL_WINDOW_FULLSCREEN_DESKTOP);
-    SDL_RenderSetLogicalSize(sRenderer, width, height);
+        SDL_SetWindowFullscreen(sWindow, true);  // (SDL3: borderless, the desktop's own mode)
+    SDL_SyncWindow(sWindow);
     EnsureTexture(width, height);
 }
 
 // Keeps sNormalRect up to date as the window is moved or resized.
 static void TrackWindow(const SDL_Event *event)
 {
-    if (event->type != SDL_WINDOWEVENT || IsFullscreen()
+    if ((event->type != SDL_EVENT_WINDOW_MOVED && event->type != SDL_EVENT_WINDOW_RESIZED) || IsFullscreen()
         || (SDL_GetWindowFlags(sWindow) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)))
         return;
-    if (event->window.event == SDL_WINDOWEVENT_MOVED)
+    if (event->type == SDL_EVENT_WINDOW_MOVED)
         SDL_GetWindowPosition(sWindow, &sNormalRect.x, &sNormalRect.y);
-    else if (event->window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
+    else
         SDL_GetWindowSize(sWindow, &sNormalRect.w, &sNormalRect.h);
 }
 
@@ -534,18 +566,18 @@ static void SaveScreenshot(void)
         pixels = PortTouchCompose(sFrame, w, h, 0, 0);
         PortTouchScreenSize(&w, &h);
     }
-    surface = SDL_CreateRGBSurfaceWithFormatFrom((void *)pixels, w, h, 32, w * 4, SDL_PIXELFORMAT_ARGB8888);
+    surface = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_ARGB8888, (void *)pixels, w * 4);
 
     snprintf(name, sizeof(name), "shot_%u.bmp", sFrameCount);
     SDL_SaveBMP(surface, PortDataPath(path, sizeof(path), name));
-    SDL_FreeSurface(surface);
+    SDL_DestroySurface(surface);
 }
 
 // EXIT, the SAVE AND QUIT key: closes the program as the
 // window's close button does. On Android (Back on the main menu, input.c)
 // the settings are written, then the activity is finished, so Android
 // doesn't keep a dead screen around; once it has let go of the game's
-// thread (SDL_QUIT, sent from the activity's onDestroy) the process ends.
+// thread (SDL_EVENT_QUIT, sent from the activity's onDestroy) the process ends.
 void PortQuit(void)
 {
     PortConfirmAbort();
@@ -560,10 +592,8 @@ void PortQuit(void)
         PortAndroidFinish();
         while (SDL_WaitEventTimeout(&event, 3000))
         {
-            if (event.type == SDL_QUIT || event.type == SDL_APP_TERMINATING)
+            if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_TERMINATING)
                 break;
-            if (event.type == SDL_DROPFILE)
-                SDL_free(event.drop.file);
         }
         fprintf(stderr, "JVPPBPort: closed\n");
         fflush(NULL);
@@ -576,7 +606,8 @@ void PortQuit(void)
 // Alt+Enter or F11: borderless fullscreen on the current screen, and back.
 static void ToggleFullscreen(void)
 {
-    SDL_SetWindowFullscreen(sWindow, IsFullscreen() ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+    SDL_SetWindowFullscreen(sWindow, !IsFullscreen());
+    SDL_SyncWindow(sWindow);  // (SDL3 may switch a moment later: wait, so the setting saved is right)
     SaveWindowSettings();
 #ifndef __ANDROID__
     PortWallpaperRecheck();  // a picture swapped meanwhile shows now
@@ -625,6 +656,25 @@ void PortWindowRestore(void)
 }
 
 #ifdef __ANDROID__
+// SDL3 gives the app's comings and goings (WILL_ENTER_BACKGROUND,
+// DID_ENTER_FOREGROUND) only to event watchers, called while events are
+// pumped on this thread; they never reach the queue (SDL2 queued them). So
+// the watcher only takes note, and PortPollEvent / InBackground act on it.
+static volatile int sGoingToBackground, sBackInFront;
+
+static bool SDLCALL LifecycleWatch(void *userdata, SDL_Event *event)
+{
+    (void)userdata;
+    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND)
+    {
+        sBackInFront = 0;
+        sGoingToBackground = 1;
+    }
+    else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND)
+        sBackInFront = 1;
+    return true;
+}
+
 // The app went to the background (Home, another app, the screen turned
 // off). A game in progress is saved as by the pause menu's SAVE, in case
 // Android closes the app while it's away, and paused. Nothing is drawn
@@ -636,7 +686,7 @@ static void InBackground(void)
     int saved = PortSaveGameInProgress();
 
     // Events that still matter once the app is back (the file picked in
-    // Android's file picker comes as SDL_DROPFILE and can arrive before the
+    // Android's file picker comes as SDL_EVENT_DROP_FILE and can arrive before the
     // app is back in front, on some tablets), handed back to the game
     // then. Fingers, keys and the like are stale by then.
     SDL_Event kept[16];
@@ -644,18 +694,27 @@ static void InBackground(void)
 
     PortRumble(0);
     PortTouchReset();
+    PortAudioBackground(1);
     fprintf(stderr, "JVPPBPort: in the background%s\n", saved ? " (game saved)" : "");
-    while (SDL_WaitEvent(&event))
+    // (While the app is away, SDL waits up to 100 ms for Android's news at
+    // each pump: so this loop is calm, and a game left running would crawl.)
+    while (!sBackInFront)
     {
-        if (event.type == SDL_QUIT)
+        if (!SDL_WaitEventTimeout(&event, 100))
+            continue;
+        if (event.type == SDL_EVENT_QUIT)
             exit(0);
-        if (event.type == SDL_APP_DIDENTERFOREGROUND)
-            break;
-        if ((event.type == SDL_DROPFILE || event.type == SDL_WINDOWEVENT) && keptCount < (int)ARRAY_COUNT(kept))
+        if ((event.type == SDL_EVENT_DROP_FILE || (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST))
+            && keptCount < (int)ARRAY_COUNT(kept))
+        {
+            // SDL3 frees an event's file name at the next wait: keep our own
+            // copy (a few bytes left over, once per picked file).
+            if (event.type == SDL_EVENT_DROP_FILE)
+                event.drop.data = SDL_strdup(event.drop.data);
             kept[keptCount++] = event;
-        else if (event.type == SDL_DROPFILE)
-            SDL_free(event.drop.file);
+        }
     }
+    PortAudioBackground(0);
     for (i = 0; i < keptCount; i++)
         SDL_PushEvent(&kept[i]);
     if (saved)
@@ -667,14 +726,38 @@ static void InBackground(void)
 }
 #endif
 
+// PortTateToCanvas for SDL3's mouse positions (fractions of a pixel).
+static void TateToCanvasF(float *x, float *y)
+{
+    int ix = (int)floorf(*x), iy = (int)floorf(*y);
+
+    PortTateToCanvas(&ix, &iy);
+    *x = (float)ix;
+    *y = (float)iy;
+}
+
 // The next event for the game (or the setup screen), after handling the
 // window's own: closing, moving/resizing, fullscreen. Returns 0 when there
 // are none left.
 int PortPollEvent(SDL_Event *event)
 {
-    while (SDL_PollEvent(event))
+    for (;;)
     {
-        if (event->type == SDL_QUIT)
+        int got = SDL_PollEvent(event);
+
+#ifdef __ANDROID__
+        if (sGoingToBackground)
+        {
+            // Events before it are stale once the app is back.
+            sGoingToBackground = 0;
+            if (!sHeadless)
+                InBackground();
+            continue;
+        }
+#endif
+        if (!got)
+            return 0;
+        if (event->type == SDL_EVENT_QUIT)
         {
             PortConfirmAbort();
             SaveWindowSettings();
@@ -682,37 +765,36 @@ int PortPollEvent(SDL_Event *event)
         }
         TrackWindow(event);
 #ifndef __ANDROID__
-        if (event->type == SDL_WINDOWEVENT && event->window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
+        if (event->type == SDL_EVENT_WINDOW_FOCUS_GAINED)
             PortWallpaperRecheck();  // back from Explorer: wallpaper.png may have changed
 #endif
 #ifdef __ANDROID__
-        if (event->type == SDL_APP_WILLENTERBACKGROUND)
-        {
-            if (!sHeadless)
-                InBackground();
-            continue;
-        }
-        if (event->type == SDL_WINDOWEVENT && event->window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
+        if (event->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
             FitToWindow();
 #endif
+        // The mouse in the picture's pixels (fingers: touch.c).
+        if (event->type == SDL_EVENT_MOUSE_MOTION && event->motion.which != SDL_TOUCH_MOUSEID)
+            WindowToPicture(event->motion.x, event->motion.y, &event->motion.x, &event->motion.y);
+        else if ((event->type == SDL_EVENT_MOUSE_BUTTON_DOWN || event->type == SDL_EVENT_MOUSE_BUTTON_UP)
+                 && event->button.which != SDL_TOUCH_MOUSEID)
+            WindowToPicture(event->button.x, event->button.y, &event->button.x, &event->button.y);
         if (!PortTouchEvent(event))
             continue;
-        if (event->type == SDL_MOUSEMOTION)
-            PortTateToCanvas(&event->motion.x, &event->motion.y);
-        else if (event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP)
-            PortTateToCanvas(&event->button.x, &event->button.y);
-        if (event->type == SDL_KEYDOWN && !event->key.repeat
-            && (event->key.keysym.scancode == SDL_SCANCODE_F11
-                || ((event->key.keysym.mod & KMOD_ALT)
-                    && (event->key.keysym.scancode == SDL_SCANCODE_RETURN
-                        || event->key.keysym.scancode == SDL_SCANCODE_KP_ENTER))))
+        if (event->type == SDL_EVENT_MOUSE_MOTION)
+            TateToCanvasF(&event->motion.x, &event->motion.y);
+        else if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN || event->type == SDL_EVENT_MOUSE_BUTTON_UP)
+            TateToCanvasF(&event->button.x, &event->button.y);
+        if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat
+            && (event->key.scancode == SDL_SCANCODE_F11
+                || ((event->key.mod & SDL_KMOD_ALT)
+                    && (event->key.scancode == SDL_SCANCODE_RETURN
+                        || event->key.scancode == SDL_SCANCODE_KP_ENTER))))
         {
             ToggleFullscreen();
             continue;
         }
         return 1;
     }
-    return 0;
 }
 
 // A point of the window given as fractions of its size (how SDL reports
@@ -724,7 +806,7 @@ void PortWindowToPicture(float fx, float fy, float *x, float *y)
     int w, h;
 
     SDL_GetWindowSize(sWindow, &w, &h);
-    SDL_RenderWindowToLogical(sRenderer, (int)(fx * w), (int)(fy * h), x, y);
+    WindowToPicture((float)(int)(fx * w), (float)(int)(fy * h), x, y);
 }
 
 uint32_t gPortWindowBarColor = 0xFF000000;
@@ -790,7 +872,7 @@ void PortPresent(const uint32_t *canvas, int width, int height)
     SDL_UpdateTexture(sTexture, NULL, canvas, width * 4);
     sPicW = width;
     sPicH = height;
-    if (SDL_GetRendererOutputSize(sRenderer, &outW, &outH) != 0 || outW <= 0 || outH <= 0)
+    if (!SDL_GetRenderOutputSize(sRenderer, &outW, &outH) || outW <= 0 || outH <= 0)
         outW = width, outH = height;
     PictureRect(outW, outH, width, height, &x, &y, &scale);
 #ifndef __ANDROID__
@@ -808,8 +890,11 @@ void PortPresent(const uint32_t *canvas, int width, int height)
 #ifndef __ANDROID__
         PortWallpaperDraw(sRenderer, x, y, width * scale, height * scale);
 #endif
-        ApplyView(width, height, x, y, scale);
-        SDL_RenderCopy(sRenderer, sTexture, NULL, NULL);
+        {
+            SDL_FRect dst = {x, y, width * scale, height * scale};
+
+            SDL_RenderTexture(sRenderer, sTexture, NULL, &dst);
+        }
     }
     if ((PortLcdFilter() != PORT_LCD_OFF || PortTate() || WallpaperShown()) && FrameListed(sShots, sFrameCount + 1))
     {
@@ -819,7 +904,7 @@ void PortPresent(const uint32_t *canvas, int width, int height)
         snprintf(name, sizeof(name), "win_%u.bmp", sFrameCount + 1);
         PortLcdSaveWindow(sRenderer, PortDataPath(path, sizeof(path), name));
     }
-    ApplyView(width, height, x, y, scale);
+    SetView(x, y, scale);
     SDL_RenderPresent(sRenderer);
 }
 
@@ -827,11 +912,8 @@ void PortPresent(const uint32_t *canvas, int width, int height)
 void *PortNativeWindow(void)
 {
 #ifdef _WIN32
-    SDL_SysWMinfo info;
-
-    SDL_VERSION(&info.version);
-    if (SDL_GetWindowWMInfo(sWindow, &info))
-        return info.info.win.window;
+    if (sWindow)
+        return SDL_GetPointerProperty(SDL_GetWindowProperties(sWindow), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
 #endif
     return NULL;
 }
@@ -841,12 +923,12 @@ void *PortNativeWindow(void)
 static void BugSnapshot(void)
 {
     char name[32], path[1100];
-    SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormatFrom(sFrame, PortCanvasWidth(), PortCanvasHeight(), 32,
-                                                              PortCanvasWidth() * 4, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Surface *surface = SDL_CreateSurfaceFrom(PortCanvasWidth(), PortCanvasHeight(), SDL_PIXELFORMAT_ARGB8888,
+                                                 sFrame, PortCanvasWidth() * 4);
 
     snprintf(name, sizeof(name), "bug_%u.bmp", sFrameCount);
     SDL_SaveBMP(surface, PortDataPath(path, sizeof(path), name));
-    SDL_FreeSurface(surface);
+    SDL_DestroySurface(surface);
     PortBugSnapshot(sFrameCount);
     fprintf(stderr, "JVPPBPort: bug snapshot saved as %s (and .txt, .bin)\n", path);
 }
@@ -872,7 +954,7 @@ static void HandleEvents(void)
         ToggleFullscreen();  // test mode: as F11 at those frames
     while (!sHeadless && PortPollEvent(&event))
     {
-        if (event.type == SDL_KEYDOWN && event.key.keysym.scancode == SDL_SCANCODE_F12)
+        if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_F12)
         {
             BugSnapshot();
             continue;

@@ -54,7 +54,15 @@ struct UnkStruct_0202ADA0{
 };
 
 EWRAM_DATA s32 gIntroScaleX;
+#ifdef JVPPBPORT
+// The Wailmer scene uses a 7th entry (see "overlapping symbols" below). On
+// the GBA it lies on four variables the intro never reads, which the game
+// sets again before using; on PC it would land on whatever the linker put
+// next (in some builds the intro's own frame counter or jingle choice).
+EWRAM_DATA struct UnkStruct_0201A450 gIntroSpriteEntities[7];
+#else
 EWRAM_DATA struct UnkStruct_0201A450 gIntroSpriteEntities[6];
+#endif
 EWRAM_DATA u8 gIntroScene3Treecko_AltBG1TilemapBuffer[32 * 0x40]; //Perhaps twice this, from ewram gap
 EWRAM_DATA s32 gIntroScaleY;
 EWRAM_DATA u8 gIntroBlendSrc;
