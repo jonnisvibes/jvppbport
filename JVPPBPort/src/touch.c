@@ -143,7 +143,8 @@ int PortTouchEnabled(void)
 // PORT_TOUCH_OFF (0, so it can be used as a yes/no: on-screen controls).
 int PortTouchControls(void)
 {
-    if (!PortTouchEnabled())
+    // The Duo fills both panels with the table. Menu taps are still handled.
+    if (PortAndroidDuo() || !PortTouchEnabled())
         return PORT_TOUCH_OFF;
     if (sControls < 0)
     {

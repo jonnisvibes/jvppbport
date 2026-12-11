@@ -297,6 +297,12 @@ int PortTouchControls(void);
 void PortSetTouchControls(int mode);
 
 // android.c: the Android app's Java side.
+#ifdef __ANDROID__
+int PortAndroidDuo(void);
+void PortAndroidFrame(int state, int x, int y, int w, int h);
+#else
+#define PortAndroidDuo() 0
+#endif
 void PortAndroidPickRom(void);
 void PortAndroidPickedFileDone(const char *path);
 void PortAndroidVibrate(int on);

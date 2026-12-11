@@ -41,6 +41,23 @@ or The Pokémon Company.
 * The e-Reader exclusive Pokémon can be unlocked (see
   [Super-rare Pokémon](#super-rare-pokémon-and-the-e-reader-exclusives)).
 
+## Retroid Pocket Duo on Android
+
+Enable both displays before launching the app on the upper screen. On a
+Retroid Pocket Duo with a 1920 x 1080 primary panel and an active 1280 x 960
+secondary panel, the Android port automatically spans the table across both
+screens. Each panel shows 224 different rows. The image widths are adjusted
+for the different pixel densities so the table edges line up across the hinge.
+
+Use the built-in controller to play. The Duo layout removes the on-screen
+flipper strip and keeps the table in place during travel and pause. Dialogs
+appear on the upper half. The title, high scores and table selection use
+the upper display in landscape. Tap either large table preview to choose it.
+Ball speed and Back are between the previews.
+
+Other Android devices keep the standard portrait layout and touch controls.
+If the second display was off at launch, enable it and restart the app.
+
 ## Getting started (Windows)
 
 1. Download the Windows zip from [Releases](../../releases) and unzip it anywhere.

@@ -25,6 +25,52 @@ void PortAndroidFinish(void)
 #include <jni.h>
 #include <SDL3/SDL.h>
 #include "jvppbport.h"
+#include "constants/global.h"
+#include <stdatomic.h>
+
+// Set before SDL starts the game thread. The compositor must never read game
+// state directly. Publish only one small value from the finished frame.
+static int sDuo;
+static atomic_int sFrameLayout = -544;
+
+JNIEXPORT void JNICALL Java_com_jvppbport_JVPPBActivity_setDuoMode(JNIEnv *env, jclass cls, jboolean enabled)
+{
+    (void)env;
+    (void)cls;
+    sDuo = enabled;
+    atomic_store(&sFrameLayout, -544);
+}
+
+int PortAndroidDuo(void)
+{
+    return sDuo;
+}
+
+void PortAndroidFrame(int state, int x, int y, int w, int h)
+{
+    int layout = -544;
+    if (w == PORT_CANVAS_WIDTH && h == PORT_CANVAS_HEIGHT && x == 0)
+        layout = y;  // A table stays split during travel, pause, scoring and dialog overlays.
+    else if (w == PORT_CANVAS_WIDTH && h == 544)
+    {
+        switch (state)
+        {
+        case STATE_INTRO: layout = -160; break;
+        case STATE_TITLE: layout = -1272; break;
+        case STATE_SCORES_MAIN:
+        case STATE_SCORES_IDLE: layout = -1288; break;
+        case STATE_FIELD_SELECT: layout = -2000; break;
+        }
+    }
+    atomic_store(&sFrameLayout, layout);
+}
+
+JNIEXPORT jint JNICALL Java_org_libsdl_app_Duo_canvasTop(JNIEnv *env, jclass cls)
+{
+    (void)env;
+    (void)cls;
+    return atomic_load(&sFrameLayout);
+}
 
 // The name the Java side gives its copy of the picked file (in the app's cache folder).
 #define PICKED_NAME "/jvppbport-rom.gba"

@@ -154,7 +154,8 @@ void PortTableWobble(int *dx, int *dy)
 // dark band, the text, Latios) must line up with its table parts (the
 // Pokémon's portrait over the hole, the ball). It slides between the two.
 #define POPUP_SPOT_X ((PORT_TABLE_WIDTH - PORT_SCREEN_WIDTH) / 2)
-#define POPUP_SPOT_Y ((PORT_TABLE_HEIGHT - PORT_SCREEN_HEIGHT) / 2)
+// Center free-standing panels on the upper half on a Pocket Duo.
+#define POPUP_SPOT_Y (((PortAndroidDuo() ? PORT_TABLE_HEIGHT / 2 : PORT_TABLE_HEIGHT) - PORT_SCREEN_HEIGHT) / 2)
 #define POPUP_SLIDE_SPEED 8  // pixels per frame
 
 static int SlideTowards(int from, int to)
