@@ -905,6 +905,10 @@ void PortPresent(const uint32_t *canvas, int width, int height)
         PortLcdSaveWindow(sRenderer, PortDataPath(path, sizeof(path), name));
     }
     SetView(x, y, scale);
+#ifdef __ANDROID__
+    if (PortAndroidDuo())
+        PortAndroidFrame(gMain.mainState, gx, gy, gw, gh);
+#endif
     SDL_RenderPresent(sRenderer);
 }
 

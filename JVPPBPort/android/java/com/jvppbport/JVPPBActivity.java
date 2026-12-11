@@ -22,13 +22,38 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Collections;
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLSurface;
+import org.libsdl.app.DeviceMode;
+import org.libsdl.app.Duo;
 
 public class JVPPBActivity extends SDLActivity {
+    private static native void setDuoMode(boolean enabled);
+
+    @Override
+    public void loadLibraries() {
+        super.loadLibraries();
+        setDuoMode(DeviceMode.active());
+    }
+
+    @Override
+    protected SDLSurface createSDLSurface(Context context) {
+        return DeviceMode.active() ? new Duo(context) : super.createSDLSurface(context);
+    }
+
+    @Override
+    public void setOrientationBis(int w, int h, boolean resizable, String hint) {
+        if (!DeviceMode.active())
+            super.setOrientationBis(w, h, resizable, hint);
+    }
+
     private static final int PICK_ROM = 1;
     private static final long MAX_ROM_SIZE = 64L << 20;  // anything bigger is surely not the ROM
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        boolean duo = DeviceMode.select(this);
+        setRequestedOrientation(duo ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         super.onCreate(savedInstanceState);
         // The flipper buttons are at the bottom corners: keep Android's
         // edge-swipe "back" gesture away from there (it would pause the

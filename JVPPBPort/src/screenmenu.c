@@ -68,7 +68,7 @@ int PortPinballKeyRows(void)
 {
     if (!gPortStaticView)
         return 0;
-    return PortTouchEnabled() + PortPinballKeyCount() + 1;  // TOUCH, the actions, DEFAULTS
+    return (PortTouchEnabled() && !PortAndroidDuo()) + PortPinballKeyCount() + 1;  // TOUCH, the actions, DEFAULTS
 }
 
 // The PC's own menu items: EXIT on the main menu, the SAVE AND QUIT key
@@ -233,7 +233,7 @@ static int RowKind(int row, int *index)
         if (row < first + rows)
         {
             *index = row - first;
-            if (kind == BOX_PINBALL && PortTouchEnabled())
+            if (kind == BOX_PINBALL && PortTouchEnabled() && !PortAndroidDuo())
                 --*index;
             return kind;
         }
