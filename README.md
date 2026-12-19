@@ -222,8 +222,9 @@ emulator, it won't play at FAST there.
 ## RetroAchievements
 
 With a free account from [retroachievements.org](https://retroachievements.org)
-you can earn the game's retroachievements from this port (casual mode only,
-hardcore mode isn't available in ports). Log in under Options → TROPHIES.
+you can earn the game's retroachievements from this port
+([casual mode only](https://retroachievements.org/forums/topic/38675), hardcore
+mode isn't available in ports). Log in under Options → TROPHIES.
 
 While achievements are on, bonus stages are shown as on the GBA and the FAST
 ball speed isn't offered, so the game is the one the achievements were made
