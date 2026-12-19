@@ -378,6 +378,11 @@ void PortRetroMemUpdate(void);
 uint32_t PortRetroMemRead(uint32_t address, uint8_t *buffer, uint32_t count);
 void PortRetroMemTest(uint32_t frame);
 
+// retrounsent.c: achievements the server doesn't have yet, kept on disk.
+void PortUnsentAdd(const char *user, unsigned id);
+void PortUnsentRemove(const char *user, unsigned id);
+unsigned PortUnsentGet(const char *user, int n, unsigned *ago);
+
 // http.c: the requests to RetroAchievements (see there).
 #define PORT_HTTP_REFUSED (-1)
 #define PORT_HTTP_NO_REPLY (-2)

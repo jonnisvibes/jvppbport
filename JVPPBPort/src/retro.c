@@ -3,7 +3,8 @@
 // The achievements are RetroAchievements' own set for the GBA game, used as
 // it is. Their library (JVPPBPort/rcheevos) reads the GBA's memory once per
 // frame (retromem.c makes that memory) and decides what was earned; http.c
-// sends what it wants sent.
+// sends what it wants sent. What's earned without a connection is kept on
+// disk until the server has it (retrounsent.c).
 //
 // Off until the player logs in (Options -> TROPHIES; the window is in
 // retrologin.c). Nothing is sent before that. The password is only used to
@@ -30,6 +31,7 @@
 #include "global.h"
 #include "main.h"
 #include "rc_client.h"
+#include "rc_api_runtime.h"
 #include "jvppbport.h"
 
 #define GAME_MD5 "ba6d0fbff297b8937d3c8e7f2c25fa0f"  // the only ROM the port takes
@@ -236,11 +238,11 @@ struct Call
 {
     rc_client_server_callback_t callback;
     void *data;
+    unsigned award;  // the achievement it sends, 0: something else
 };
 
-static void Replied(int status, const char *body, size_t length, void *data)
+static rc_api_server_response_t Response(int status, const char *body, size_t length)
 {
-    struct Call *call = data;
     rc_api_server_response_t response;
 
     memset(&response, 0, sizeof(response));
@@ -248,6 +250,37 @@ static void Replied(int status, const char *body, size_t length, void *data)
     response.body_length = length;
     response.http_status_code = status == PORT_HTTP_NO_REPLY ? RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR
                               : status == PORT_HTTP_REFUSED ? RC_API_SERVER_RESPONSE_CLIENT_ERROR : status;
+    return response;
+}
+
+// The answer to an earned achievement. Once the server has it (or says it
+// never will), it needn't be kept on disk any more. Returns 1 if it has it.
+static int AwardReplied(unsigned id, const rc_api_server_response_t *response)
+{
+    rc_api_award_achievement_response_t award;
+    int status = response->http_status_code;
+    int result = rc_api_process_award_achievement_server_response(&award, response);
+    int has = result == RC_OK && award.response.succeeded;
+    // (A busy server, a log-in that doesn't count any more, or a page from
+    // something in between, like a hotel's Wi-Fi: not an answer about it.)
+    int never = !has && award.response.error_message && (status == 200 || status == 404 || status == 422)
+             && result != RC_INVALID_JSON && result != RC_INVALID_CREDENTIALS && result != RC_EXPIRED_TOKEN && result != RC_ACCESS_DENIED;
+
+    if (has || never)
+        PortUnsentRemove(PortSettingGet(SECTION, "User"), id);
+    if (never)
+        fprintf(stderr, "JVPPBPort: achievement %u not taken by the server (%d, %d)\n", id, status, result);
+    rc_api_destroy_award_achievement_response(&award);
+    return has;
+}
+
+static void Replied(int status, const char *body, size_t length, void *data)
+{
+    struct Call *call = data;
+    rc_api_server_response_t response = Response(status, body, length);
+
+    if (call->award)
+        AwardReplied(call->award, &response);
     call->callback(&response, call->data);
     free(call);
 }
@@ -259,6 +292,14 @@ static void RC_CCONV ServerCall(const rc_api_request_t *request, rc_client_serve
     (void)client;
     call->callback = callback;
     call->data = data;
+    call->award = 0;
+    if (request->post_data && strstr(request->post_data, "r=awardachievement&"))
+    {
+        const char *id = strstr(request->post_data, "&a=");
+
+        call->award = id ? (unsigned)strtoul(id + 3, NULL, 10) : 0;
+        PortUnsentAdd(PortSettingGet(SECTION, "User"), call->award);
+    }
     PortHttpSend(request->url, request->post_data, request->content_type, Replied, call);
 }
 
@@ -359,6 +400,61 @@ static void LoadGame(void)
     rc_client_begin_load_game(sClient, GAME_MD5, GameLoaded, NULL);
 }
 
+// What was earned without a connection and is still on disk goes first, one
+// after the other, so that it counts as earned when the game is loaded.
+static int sUnsentAt, sUnsentSent;
+
+static void SendUnsent(void);
+
+static void UnsentReplied(int status, const char *body, size_t length, void *data)
+{
+    rc_api_server_response_t response = Response(status, body, length);
+    const char *user = PortSettingGet(SECTION, "User");
+    unsigned id = (unsigned)(uintptr_t)data, ago;
+
+    if (AwardReplied(id, &response))
+    {
+        sUnsentSent++;
+        fprintf(stderr, "JVPPBPort: achievement %u sent, earned earlier\n", id);
+    }
+    if (status == PORT_HTTP_NO_REPLY)
+        sUnsentAt = 1 << 20;  // the others wait as well
+    else if (PortUnsentGet(user, sUnsentAt, &ago) == id)
+        sUnsentAt++;          // stays on disk
+    SendUnsent();
+}
+
+static void SendUnsent(void)
+{
+    rc_api_award_achievement_request_t params;
+    rc_api_request_t request;
+    char text[64];
+
+    memset(&params, 0, sizeof(params));
+    params.username = PortSettingGet(SECTION, "User");
+    params.api_token = PortSettingGet(SECTION, "Token");
+    params.achievement_id = PortUnsentGet(params.username, sUnsentAt, &params.seconds_since_unlock);
+    params.game_hash = GAME_MD5;
+    if (params.achievement_id && rc_api_init_award_achievement_request(&request, &params) == RC_OK)
+    {
+        PortHttpSend(request.url, request.post_data, request.content_type, UnsentReplied, (void *)(uintptr_t)params.achievement_id);
+        rc_api_destroy_request(&request);
+        return;
+    }
+    if (sUnsentSent)
+    {
+        snprintf(text, sizeof(text), "%d earned without a connection, sent now.", sUnsentSent);
+        Toast("RetroAchievements", text);
+    }
+    LoadGame();
+}
+
+static void LoggedIn(void)
+{
+    sUnsentAt = sUnsentSent = 0;
+    SendUnsent();
+}
+
 static void ForgetToken(void)
 {
     PortSettingsClearSection(SECTION);
@@ -370,7 +466,7 @@ static void RC_CCONV TokenLogin(int result, const char *message, rc_client_t *cl
 {
     (void)client, (void)data;
     if (result == RC_OK)
-        LoadGame();
+        LoggedIn();
     else if (result == RC_INVALID_CREDENTIALS || result == RC_EXPIRED_TOKEN || result == RC_ACCESS_DENIED)
     {
         // The token doesn't count any more (a new password, for example).
@@ -401,7 +497,7 @@ static void RC_CCONV PasswordLogin(int result, const char *message, rc_client_t 
     PortSettingsSave();
     sEnabled = -1;
     PortRetroLoginDone(NULL);
-    LoadGame();
+    LoggedIn();
 }
 
 // The log-in window's LOG IN.

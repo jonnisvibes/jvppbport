@@ -13,7 +13,8 @@ The Performance, RetroAchievements and Android Handheld Update.
 * **RetroAchievements** (Options -> TROPHIES), in casual mode. Off until you
   log in. While achievements are on, bonus stages are shown as on the GBA and
   the FAST ball speed isn't offered; your own choices come back when you turn
-  them off.
+  them off. If the connection drops while you play, what you earn is saved and
+  sent the next time you're connected.
 * **Camera view** (Options -> SCREEN -> VIEW): the table fills the width of
   the screen and the picture follows the ball. For square and wide screens;
   it's the default on Android devices with such a screen.

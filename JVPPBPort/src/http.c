@@ -308,7 +308,8 @@ static int FakeReply(struct Request *r, const char *folder)
         snprintf(name, sizeof(name), "%.*s", (int)strcspn(p + 2, "&"), p + 2);
     snprintf(path, sizeof(path), "%s/%s.json", folder, name);
     data = SDL_LoadFile(path, &size);
-    fprintf(stderr, "test: %s request, %s\n", name, data ? "answered" : "no answer");
+    p = strstr(r->post, "&a=");  // (what comes after the user and the token)
+    fprintf(stderr, "test: %s request%s%s, %s\n", name, p ? " " : "", p ? p : "", data ? "answered" : "no answer");
     r->status = data && Grow(r, data, size) ? 200 : PORT_HTTP_NO_REPLY;
     SDL_free(data);
     return 1;

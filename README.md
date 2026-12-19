@@ -230,6 +230,15 @@ ball speed isn't offered, so the game is the one the achievements were made
 for. Turn them off on the same page and your own choices come back. A game you
 saved at FAST continues at FAST, without achievements.
 
+**Playing offline:** if you start the game without a connection, you don't earn
+achievements until it's connected. That's
+[RetroAchievements' rule](https://docs.retroachievements.org/general/faq.html#can-i-earn-achievements-offline):
+you must be online when you start playing. If you start online and lose the
+connection later, what you earn is saved, even if you close the game. It's sent
+when the connection comes back, or the next time you start the game with one.
+Do that within 14 days: RetroAchievements can't give older unlocks their right
+date.
+
 **Privacy:** nothing is sent until you log in. After that the program talks
 only to retroachievements.org, always encrypted, and sends your user name,
 which game it is, the achievements you earn, every few minutes a short line
