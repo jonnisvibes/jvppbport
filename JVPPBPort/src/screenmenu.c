@@ -1,48 +1,68 @@
-// JVPPBPort: the boxes the port puts on the Options screen in place of the
-// GBA's BUTTON CONFIG box and under it (drawn by ppu.c, worked by
-// src/options.c and mouse.c):
-//   SOUND
-//     MUSIC   < slider >   the music's level, 0 (off) to 10 (audio.c)
-//     EFFECTS < slider >   everything else's: sound effects, cries
-//                          (both take effect at once, kept in the .ini)
-//   PINBALL KEYS (in place of BUTTON CONFIG's TYPE A-D and EDIT: one set
-//   of keys, each action free to change)
-//     TOUCH   < BUTTONS / PLAIN / ZONES / OFF >   touch screens only: the
-//                            on-screen flipper and pause buttons (PLAIN: the
-//                            same without flipper pictures), or the screen's
-//                            halves as flippers, or neither (touch.c)
-//     LEFT FLIPPER ... TILT UP   the keys of each pinball action (input.c); A sets them
-//     DEFAULTS    A puts the default keys back
-//   SCREEN
-//     FULLSCREEN < OFF / ON >          borderless fullscreen, as Alt+Enter or
+// JVPPBPort: what the port adds to the Options screen in place of the GBA's
+// BUTTON CONFIG box and under it (drawn by ppu.c, worked by src/options.c and
+// mouse.c): a row of page tabs, and under it the boxes of the page shown.
+// (Until 0.4.0 all the boxes were one long list.) Left/Right on the tab row,
+// L/R anywhere or a tap on a tab change the page.
+//   page SOUND
+//     box SOUND
+//       MUSIC   < slider >   the music's level, 0 (off) to 10 (audio.c)
+//       EFFECTS < slider >   everything else's: sound effects, cries
+//                            (both take effect at once, kept in the .ini)
+//   page CONTROLS
+//     box PINBALL KEYS (in place of BUTTON CONFIG's TYPE A-D and EDIT: one set
+//     of keys, each action free to change)
+//       TOUCH   < BUTTONS / PLAIN / ZONES / OFF >   touch screens only: the
+//                              on-screen flipper and pause buttons (PLAIN: the
+//                              same without flipper pictures), or the screen's
+//                              halves as flippers, or neither (touch.c)
+//       (the name tabs, KEYS and PAD, are its first row: below)
+//       LEFT FLIPPER ... TILT UP   the keys of each pinball action (input.c); A sets them
+//       DEFAULTS    A puts the default keys back
+//     box MENU KEYS
+//       UP ... R    the keys of each menu action (input.c); A sets them
+//       SAVE AND QUIT  (PC) saves a game in progress and closes the program
+//       DEFAULTS    A puts the default keys back
+//   page SCREEN
+//     box SCREEN
+//       VIEW        < WHOLE / CAMERA >   the whole table, or the table filling
+//                                        the screen, following the ball (view.c)
+//       DUAL SCREEN < OFF / SPLIT / SCORE >  with a second screen: the table
+//                                        across both, or the score on it (view.c)
+//       SWAP        < OFF / ON >         the two screens' places changed over
+//       ROTATION    < PORTRAIT / LANDSCAPE >  (Android, android.c)
+//       HINGE GAP   < OFF / 8 ... 48 >   SPLIT: table lines hidden behind the hinge
+//       FULLSCREEN  < OFF / ON >         borderless fullscreen, as Alt+Enter or
 //                                        F11 (platform.c; not on touch screens)
-//     TATE MODE < OFF / ON / REVERSE >   the picture turned for a monitor on
+//       TATE MODE   < OFF / ON / REVERSE >   the picture turned for a monitor on
 //                                        its side (platform.c; not on touch screens)
-//     FILTER  < OFF / LCD / GBA >        the LCD filter (lcd.c)
-//     SCALE   < FILL / SNAP FILL / 1X / 2X ... >  the picture's scale (platform.c, touch.c)
-//     BONUS STAGE < ORIGINAL / FULL >    the GBA's moving window or the whole stage (layouts.c)
-//     (a note under SCALE: filters look best at whole-number scales)
-//   MENU KEYS
-//     UP ... R    the keys of each menu action (input.c); A sets them
-//     SAVE AND QUIT  (PC) saves a game in progress and closes the program
-//     DEFAULTS    A puts the default keys back
-//     CONFIRM CHANGES   puts SCREEN's choices to use. Until then Left/Right
+//       FILTER      < OFF / LCD / GBA >  the LCD filter (lcd.c)
+//       SCALE       < FILL / SNAP FILL / 1X / 2X ... >  the picture's scale (platform.c, touch.c)
+//       BONUS STAGE < ORIGINAL / FULL >  the GBA's moving window or the whole stage (layouts.c)
+//       (a note under them: filters look best at whole-number scales)
+//       CONFIRM CHANGES   puts this box's choices to use. Until then Left/Right
 //                                        only change what's shown; leaving asks
 //                                        SAVE CHANGES? A change to the picture
 //                                        then asks KEEP CHANGES? and goes back
 //                                        by itself without an answer (confirm.c).
-//   E-READER
-//     UNLOCK / LOCK E-READER EXCLUSIVES   A marks Chikorita, Cyndaquil,
+//   page TROPHIES
+//     box RETROACHIEVEMENTS (retro.c)
+//       LOG IN                  opens the login window (retro.c)
+//       ACHIEVEMENTS < OFF / ON >
+//       LOG OUT
+//   page EXTRAS
+//     box E-READER
+//       UNLOCK / LOCK E-READER EXCLUSIVES   A marks Chikorita, Cyndaquil,
 //                 Totodile and Aerodactyl "shared" in the Pokédex, as a
 //                 link would (src/save.c), or takes that back
 // The key boxes have two name tabs, KEYS and PAD (both always reachable,
 // rather than switching by the last device used, which confuses): the keyboard's keys or the controller's buttons are shown
-// and set. Left/Right on any of the box's rows, or a tap on a tab,
-// switches; DEFAULTS puts back the ones shown. The tab not shown is
+// and set. The cursor stops on the tabs (a row without a line of its own):
+// Left/Right/A there, Left/Right on any of the box's key rows, or a tap on
+// a tab switches; opening Options puts back the usual one (input.c); DEFAULTS puts back the ones shown. The tab not shown is
 // darker (ppu.c draws them).
-// The boxes start at the GBA screen's line 64, where BUTTON CONFIG's box
-// was (with JVPPBPORT_GBAVIEW there are none, and the GBA's box stays).
-// The rows of all boxes are numbered together, in that order. On a row
+// The page tabs start at the GBA screen's line 64, where BUTTON CONFIG's box
+// was (with JVPPBPORT_GBAVIEW there is nothing of this, and the GBA's box stays).
+// The rows shown are numbered together: the page tabs are row 0. On a row
 // with a value (SCREEN's, TOUCH) Left/Right change it and A goes to the
 // next one (wrapping round).
 #include <stdio.h>
@@ -52,7 +72,7 @@
 #define FIRST_ROW_Y 18                        // the first row's text, from the box's top
 
 #define PANEL_TOP 64                          // BUTTON CONFIG's box's top line
-#define MAX_BOXES 5
+#define MAX_BOXES 6
 #define SCREEN_NOTE "FILTERS LOOK BEST AT 'SNAP FILL' OR 2X+"
 
 static const char *const sFilterNames[PORT_LCD_COUNT] = {"OFF", "LCD", "GBA"};
@@ -68,7 +88,7 @@ int PortPinballKeyRows(void)
 {
     if (!gPortStaticView)
         return 0;
-    return PortTouchEnabled() + PortPinballKeyCount() + 1;  // TOUCH, the actions, DEFAULTS
+    return 1 + PortTouchEnabled() + PortPinballKeyCount() + 1;  // the tabs, TOUCH, the actions, DEFAULTS
 }
 
 // The PC's own menu items: EXIT on the main menu, the SAVE AND QUIT key
@@ -79,26 +99,60 @@ int PortPcMenus(void)
     return gPortStaticView && !PortTouchEnabled();
 }
 
-int PortScreenRows(void)
+// SCREEN's rows, those that make sense here, in this order.
+enum
 {
-    if (!gPortStaticView)
-        return 0;  // JVPPBPORT_GBAVIEW: no room under the GBA screen
-    return PortTouchEnabled() ? 4 : 6;
+    SCREEN_VIEW, SCREEN_DUAL, SCREEN_SWAP, SCREEN_GAP, SCREEN_ROTATION, SCREEN_FULLSCREEN, SCREEN_TATE, SCREEN_FILTER, SCREEN_BOTH, SCREEN_SCALE,
+    SCREEN_BONUS, SCREEN_CONFIRM, SCREEN_ITEMS
+};
+
+static int ScreenItemShown(int item)
+{
+    switch (item)
+    {
+    case SCREEN_VIEW:
+        return !PortTouchEnabled() || PortViewMatters();
+    case SCREEN_DUAL:
+    case SCREEN_SWAP:
+    case SCREEN_GAP:
+    case SCREEN_BOTH:
+        return PortSecondScreen();
+    case SCREEN_ROTATION:
+        return PortTouchEnabled();
+    case SCREEN_FULLSCREEN:
+    case SCREEN_TATE:
+        return !PortTouchEnabled();
+    }
+    return 1;
 }
 
-// SCREEN's rows: touch screens start at FILTER.
-enum { SCREEN_FULLSCREEN, SCREEN_TATE, SCREEN_FILTER, SCREEN_SCALE, SCREEN_BONUS, SCREEN_CONFIRM };
+int PortScreenRows(void)
+{
+    int item, n = 0;
 
+    if (!gPortStaticView)
+        return 0;  // JVPPBPORT_GBAVIEW: no room under the GBA screen
+    for (item = 0; item < SCREEN_ITEMS; item++)
+        n += ScreenItemShown(item);
+    return n;
+}
+
+// SCREEN's row i.
 static int ScreenItem(int i)
 {
-    return PortTouchEnabled() ? SCREEN_FILTER + i : i;
+    int item;
+
+    for (item = 0; item < SCREEN_CONFIRM; item++)
+        if (ScreenItemShown(item) && i-- == 0)
+            break;
+    return item;
 }
 
 int PortMenuKeyRows(void)
 {
     if (!gPortStaticView)
         return 0;
-    return PortMenuKeyCount() + 1;  // and DEFAULTS
+    return 1 + PortMenuKeyCount() + 1;  // the tabs, the actions, DEFAULTS
 }
 
 // SOUND's two rows, MUSIC and EFFECTS (not with JVPPBPORT_GBAVIEW).
@@ -113,15 +167,67 @@ static int EReaderRows(void)
     return gPortStaticView ? 1 : 0;
 }
 
-enum { BOX_SOUND, BOX_PINBALL, BOX_SCREEN, BOX_MENU, BOX_EREADER };
+enum { BOX_SOUND, BOX_PINBALL, BOX_MENU, BOX_SCREEN, BOX_RETRO, BOX_EREADER, BOX_TABS };
 
-static const char *const sBoxNames[MAX_BOXES] = {"SOUND", "PINBALL KEYS", "SCREEN", "MENU KEYS", "E-READER"};
-static const char *const sPadBoxNames[MAX_BOXES] = {NULL, "PINBALL PAD", NULL, "MENU PAD", NULL};
+static const char *const sBoxNames[MAX_BOXES] = {"SOUND", "PINBALL KEYS", "MENU KEYS", "SCREEN", "RETROACHIEVEMENTS", "E-READER"};
+static const char *const sPadBoxNames[MAX_BOXES] = {NULL, "PINBALL PAD", "MENU PAD", NULL, NULL, NULL};
+
+// ---- The pages ----
+
+enum { PAGE_SOUND, PAGE_CONTROLS, PAGE_SCREEN, PAGE_TROPHIES, PAGE_EXTRAS, PAGES };
+static const char *const sPageNames[PAGES] = {"SOUND", "CONTROLS", "SCREEN", "TROPHIES", "EXTRAS"};
+static const int8_t sBoxPage[MAX_BOXES] = {PAGE_SOUND, PAGE_CONTROLS, PAGE_CONTROLS, PAGE_SCREEN, PAGE_TROPHIES, PAGE_EXTRAS};
+static int sPage;  // (stays as it was left, until the program closes)
+
+#define PAGE_TAB_X 41     // the first tab's left edge (right of the hand cursor)
+#define PAGE_TAB_END 233  // the last one's right edge
+
+int PortOptionsPageCount(void)
+{
+    return gPortStaticView ? PAGES : 0;
+}
+
+int PortOptionsPage(void)
+{
+    return sPage;
+}
+
+void PortOptionsSetPage(int page)
+{
+    sPage = (page + PAGES) % PAGES;
+}
+
+// Lines of the tab row (with the gap to the first box).
+int PortOptionsTabsHeight(void)
+{
+    return !gPortStaticView ? 0 : PortTouchEnabled() ? 26 : 17;
+}
+
+// Page tab `page`: its name and its place (GBA screen places).
+const char *PortOptionsPageTab(int page, int *x, int *y, int *w, int *h)
+{
+    int i, text = 0, space, at = PAGE_TAB_X;
+
+    // The names' widths, and the rest shared out between the tabs.
+    for (i = 0; i < PAGES; i++)
+        text += PortBoldTextWidth(sPageNames[i]);
+    space = PAGE_TAB_END - PAGE_TAB_X - text;
+    for (i = 0; i < page; i++)
+        at += PortBoldTextWidth(sPageNames[i]) + space * (i + 1) / PAGES - space * i / PAGES;
+    *x = at;
+    *w = PortBoldTextWidth(sPageNames[page]) + space * (page + 1) / PAGES - space * page / PAGES - 1;
+    *y = PANEL_TOP + 1;
+    *h = PortOptionsTabsHeight() - 5;
+    return sPageNames[page];
+}
+
 #define TAB_TEXT_X 17  // the first tab's name (as BUTTON CONFIG's)
 #define TAB_STEP 14    // from a tab's name's end to the next tab's name (past its slanted edge)
 
 static int BoxRows(int kind)
 {
+    if (sBoxPage[kind] != sPage)
+        return 0;
     switch (kind)
     {
     case BOX_PINBALL:
@@ -132,6 +238,8 @@ static int BoxRows(int kind)
         return PortMenuKeyRows();
     case BOX_SOUND:
         return SoundRows();
+    case BOX_RETRO:
+        return gPortStaticView ? PortRetroRows() : 0;
     default:
         return EReaderRows();
     }
@@ -139,7 +247,11 @@ static int BoxRows(int kind)
 
 int PortOptionsRows(void)
 {
-    return SoundRows() + PortPinballKeyRows() + PortScreenRows() + PortMenuKeyRows() + EReaderRows();
+    int kind, rows = gPortStaticView ? 1 : 0;  // the page tabs
+
+    for (kind = 0; kind < MAX_BOXES; kind++)
+        rows += BoxRows(kind);
+    return rows;
 }
 
 int PortOptionsBoxCount(void)
@@ -151,16 +263,22 @@ int PortOptionsBoxCount(void)
     return count;
 }
 
+// A key box: its first row is its name tabs, which have no line of their own.
+static int HasTabs(int kind)
+{
+    return kind == BOX_PINBALL || kind == BOX_MENU;
+}
+
 // The GBA screen line where the boxes start.
 int PortOptionsPanelTop(void)
 {
     return PANEL_TOP;
 }
 
-// The grey note under a box's rows (SCREEN's, when it has SCALE), or NULL.
+// The grey note above a box's last row, or NULL.
 static const char *NoteFor(int kind)
 {
-    return kind == BOX_SCREEN ? SCREEN_NOTE : NULL;
+    return kind == BOX_SCREEN ? SCREEN_NOTE : kind == BOX_RETRO ? PortRetroNote() : NULL;
 }
 
 // Box b (of those shown): its kind, first row, number of rows and top line
@@ -169,8 +287,8 @@ static int FindBox(int b, int *firstRow, int *rows, int *top)
 {
     int kind;
 
-    *firstRow = 0;
-    *top = PANEL_TOP;
+    *firstRow = 1;  // (0: the page tabs)
+    *top = PANEL_TOP + PortOptionsTabsHeight();
     for (kind = 0; kind < MAX_BOXES; kind++)
     {
         *rows = BoxRows(kind);
@@ -179,14 +297,19 @@ static int FindBox(int b, int *firstRow, int *rows, int *top)
         if (b-- == 0)
             return kind;
         *firstRow += *rows;
-        *top += BOX_HEIGHT(*rows + (NoteFor(kind) != NULL));
+        *top += BOX_HEIGHT(*rows - HasTabs(kind) + (NoteFor(kind) != NULL));
     }
     return -1;
 }
 
+// Its name, and the rows that have a line in it (not the name tabs).
 void PortOptionsBox(int b, const char **name, int *firstRow, int *rows, int *top)
 {
-    *name = sBoxNames[FindBox(b, firstRow, rows, top)];
+    int kind = FindBox(b, firstRow, rows, top);
+
+    *name = sBoxNames[kind];
+    *firstRow += HasTabs(kind);
+    *rows -= HasTabs(kind);
 }
 
 // Box b's note (drawn as one more line under its rows), or NULL.
@@ -220,21 +343,26 @@ void PortOptionsSelectTab(int b, int t)
         PortSetPadTab(kind == BOX_MENU, t);
 }
 
-#define TOUCH_ROW (-1)  // PINBALL KEYS' TOUCH row (index -1: before the actions)
+// The key boxes' rows before the actions (which count from 0).
+#define TOUCH_ROW (-1)  // (PINBALL KEYS only)
+#define TAB_ROW (-2)    // the name tabs
 
 // Row r: its box's kind, and its place in that box (in PINBALL KEYS, the
-// action; TOUCH_ROW for the TOUCH row).
+// action; TOUCH_ROW and TAB_ROW for those rows).
 static int RowKind(int row, int *index)
 {
     int b, first, rows, top, kind;
 
+    *index = 0;
+    if (row == 0)
+        return BOX_TABS;
     for (b = 0; (kind = FindBox(b, &first, &rows, &top)) >= 0; b++)
     {
         if (row < first + rows)
         {
             *index = row - first;
-            if (kind == BOX_PINBALL && PortTouchEnabled())
-                --*index;
+            if (HasTabs(kind))
+                *index = *index == 0 ? TAB_ROW : *index - 1 - (kind == BOX_PINBALL && PortTouchEnabled());
             return kind;
         }
     }
@@ -242,10 +370,10 @@ static int RowKind(int row, int *index)
     return -1;
 }
 
-// Lines of all the boxes, from PortOptionsPanelTop().
+// Lines of the page tabs and the page's boxes, from PortOptionsPanelTop().
 int PortOptionsPanelHeight(void)
 {
-    int b, height = 0, first, rows, top;
+    int b, height = PortOptionsTabsHeight(), first, rows, top;
     const char *name;
 
     for (b = 0; b < PortOptionsBoxCount(); b++)
@@ -256,20 +384,52 @@ int PortOptionsPanelHeight(void)
     return height;
 }
 
+// The same for the tallest page.
+int PortOptionsTallestPage(void)
+{
+    int page = sPage, tallest = 0, h;
+
+    for (sPage = 0; sPage < PAGES; sPage++)
+    {
+        h = PortOptionsPanelHeight();
+        if (h > tallest)
+            tallest = h;
+    }
+    sPage = page;
+    return tallest;
+}
+
 // The GBA screen line where row r's text starts.
 int PortOptionsRowY(int row)
 {
     int b, first, rows, top;
     const char *name;
 
+    if (row == 0)
+    {
+        int x, w, h;
+
+        PortOptionsPageTab(0, &x, &top, &w, &h);
+        return top + (h - 5) / 2;
+    }
     for (b = 0; b < PortOptionsBoxCount(); b++)
     {
         PortOptionsBox(b, &name, &first, &rows, &top);
+        if (row < first)
+            return top + 4;  // its name tabs
         if (row < first + rows)
             // A box's note goes before its last row (CONFIRM CHANGES stays last).
             return top + FIRST_ROW_Y + (PortOptionsRowH() - 12) / 2 + PortOptionsRowH() * (row - first + (PortOptionsBoxNote(b) && row == first + rows - 1));
     }
     return 0;
+}
+
+// Row r is a key box's name tabs.
+int PortOptionsRowIsTabs(int row)
+{
+    int i, kind = RowKind(row, &i);
+
+    return kind >= 0 && HasTabs(kind) && i == TAB_ROW;
 }
 
 // Row r has a value between arrows (SCREEN's rows, TOUCH), not keys.
@@ -278,7 +438,7 @@ int PortOptionsRowHasArrows(int row)
     int i, kind = RowKind(row, &i);
 
     return (kind == BOX_SCREEN && ScreenItem(i) != SCREEN_CONFIRM) || (kind == BOX_PINBALL && i == TOUCH_ROW)
-        || kind == BOX_SOUND;
+        || kind == BOX_SOUND || (kind == BOX_RETRO && PortRetroRowValue(i));
 }
 
 // Row r's slider level (SOUND's rows), or -1: ppu.c draws a bar of
@@ -302,24 +462,43 @@ int PortOptionsRowKeysX(int row)
 
 // SCREEN's rows show what's being chosen; it's put to use by CONFIRM CHANGES
 // (or SAVE on leaving).
-static struct { int fullscreen, tate, filter, scale, bonus; } sPending;
+static struct { int view, dual, swap, gap, rotation, fullscreen, tate, filter, both, scale, bonus; } sPending;
 static int sEdited;
 
 static void PendingRead(void)
 {
     if (sEdited)
         return;
+    sPending.view = PortViewMode();
+    sPending.dual = PortDualChoice();
+    sPending.swap = PortSwapScreens();
+    sPending.gap = PortHingeGap();
+    sPending.rotation = PortRotation();
     sPending.fullscreen = PortFullscreen();
     sPending.tate = PortTate();
     sPending.filter = PortLcdFilter();
+    sPending.both = PortLcdBoth();
     sPending.scale = PortScaleMode();
-    sPending.bonus = PortBonusFull();
+    sPending.bonus = PortBonusFullChoice();
+}
+
+// SPLIT is (about to be) on.
+static int SplitChosen(void)
+{
+    return PortSecondScreen() && sPending.dual == PORT_DUAL_SPLIT;
 }
 
 static int PictureEdited(void)
 {
     return sPending.fullscreen != PortFullscreen() || sPending.tate != PortTate()
-        || sPending.filter != PortLcdFilter() || sPending.scale != PortScaleMode();
+        || sPending.filter != PortLcdFilter() || sPending.scale != PortScaleMode() || sPending.rotation != PortRotation();
+}
+
+// The choices that don't change this screen: no KEEP CHANGES? for them.
+static int OtherEdited(void)
+{
+    return sPending.view != PortViewMode() || sPending.dual != PortDualChoice() || sPending.swap != PortSwapScreens()
+        || sPending.gap != PortHingeGap() || sPending.both != PortLcdBoth() || sPending.bonus != PortBonusFullChoice();
 }
 
 int PortOptionsEdited(void)
@@ -343,11 +522,23 @@ int PortOptionsApply(int leaveOnKeep)
     sEdited = 0;
     if (ask)
         PortConfirmBegin(leaveOnKeep);
+    if (sPending.view != PortViewMode())
+        PortSetViewMode(sPending.view);
+    if (sPending.dual != PortDualChoice())
+        PortSetDualMode(sPending.dual);
+    if (sPending.swap != PortSwapScreens())
+        PortSetSwapScreens(sPending.swap);
+    if (sPending.gap != PortHingeGap())
+        PortSetHingeGap(sPending.gap);
+    if (sPending.both != PortLcdBoth())
+        PortSetLcdBoth(sPending.both);
+    if (sPending.rotation != PortRotation())
+        PortSetRotation(sPending.rotation);
     PortSetFullscreen(sPending.fullscreen);
     PortSetTate(sPending.tate);
     PortSetScaleMode(sPending.scale);
     PortSetLcdFilter(sPending.filter);
-    if (sPending.bonus != PortBonusFull())
+    if (sPending.bonus != PortBonusFullChoice())
         PortSetBonusFull(sPending.bonus);
     return ask;
 }
@@ -358,6 +549,8 @@ const char *PortOptionsRowLabel(int row)
 
     if (kind == BOX_PINBALL && i == TOUCH_ROW)
         return "TOUCH";
+    if (HasTabs(kind) && i == TAB_ROW)
+        return "";  // (drawn with the box)
     if (kind == BOX_PINBALL)
         return i < PortPinballKeyCount() ? PortPinballKeyLabel(i) : "DEFAULTS";
     if (kind == BOX_MENU)
@@ -366,14 +559,30 @@ const char *PortOptionsRowLabel(int row)
         return PortEReaderExclusivesShared() ? "LOCK E-READER EXCLUSIVES" : "UNLOCK E-READER EXCLUSIVES";
     if (kind == BOX_SOUND)
         return i == 0 ? "MUSIC" : "EFFECTS";
+    if (kind == BOX_RETRO)
+        return PortRetroRowLabel(i);
+    if (kind == BOX_TABS)
+        return "";  // (ppu.c draws them)
     switch (ScreenItem(i))
     {
+    case SCREEN_VIEW:
+        return "VIEW";
+    case SCREEN_DUAL:
+        return "DUAL SCREEN";
+    case SCREEN_SWAP:
+        return "SWAP";
+    case SCREEN_GAP:
+        return "HINGE GAP";
+    case SCREEN_ROTATION:
+        return "ROTATION";
     case SCREEN_FULLSCREEN:
         return "FULLSCREEN";
     case SCREEN_TATE:
         return "TATE MODE";
     case SCREEN_FILTER:
         return "FILTER";
+    case SCREEN_BOTH:
+        return "FILTER ON";
     case SCREEN_BONUS:
         return "BONUS STAGE";
     case SCREEN_CONFIRM:
@@ -407,6 +616,10 @@ const char *PortOptionsRowValue(int row)
         snprintf(text, sizeof(text), level ? "%d" : "OFF", level);  // (drawn as a bar)
         return text;
     }
+    if (kind == BOX_RETRO)
+        return PortRetroRowValue(i) ? PortRetroRowValue(i) : "";
+    if (HasTabs(kind) && i == TAB_ROW)
+        return "";
     if (kind != BOX_SCREEN)
     {
         text[0] = '\0';
@@ -419,20 +632,33 @@ const char *PortOptionsRowValue(int row)
     PendingRead();
     switch (ScreenItem(i))
     {
+    case SCREEN_VIEW:
+        return sPending.view == PORT_VIEW_CAMERA ? "CAMERA" : "WHOLE";
+    case SCREEN_DUAL:
+        return sPending.dual == PORT_DUAL_SPLIT ? "SPLIT" : sPending.dual == PORT_DUAL_SCORE ? "SCORE" : "OFF";
+    case SCREEN_SWAP:
+        return sPending.swap ? "ON" : "OFF";
+    case SCREEN_GAP:
+        snprintf(text, sizeof(text), sPending.gap ? "%d" : "OFF", sPending.gap);
+        return text;
+    case SCREEN_ROTATION:
+        return sPending.rotation == PORT_ROTATION_LANDSCAPE ? "LANDSCAPE" : "PORTRAIT";
     case SCREEN_FULLSCREEN:
         return sPending.fullscreen ? "ON" : "OFF";
     case SCREEN_TATE:
         return sPending.tate == PORT_TATE_ON ? "ON" : sPending.tate == PORT_TATE_REVERSE ? "REVERSE" : "OFF";
     case SCREEN_FILTER:
         return sFilterNames[sPending.filter];
+    case SCREEN_BOTH:
+        return sPending.both ? "BOTH" : "MAIN";
     case SCREEN_BONUS:
-        return sPending.bonus ? "FULL" : "ORIGINAL";
+        return sPending.bonus && !PortRetroOn() ? "FULL" : "ORIGINAL";
     case SCREEN_CONFIRM:
         return "";
     }
     if (sPending.scale == 0)
         return "FILL";
-    if (sPending.scale == PORT_SCALE_SNAP)
+    if (sPending.scale == PORT_SCALE_SNAP || SplitChosen())
         return "SNAP FILL";
     snprintf(text, sizeof(text), "%dX", sPending.scale);
     return text;
@@ -443,6 +669,15 @@ int PortOptionsRowChange(int row, int dir)
 {
     int count, value, i, kind = RowKind(row, &i);
 
+    if (kind == BOX_TABS)
+    {
+        if (dir == 0)
+            return 0;
+        PortOptionsSetPage(sPage + dir);
+        return 1;
+    }
+    if (kind == BOX_RETRO)
+        return PortRetroRowChange(i, dir);
     if (kind == BOX_PINBALL && i == TOUCH_ROW)
     {
         // BUTTONS, PLAIN, ZONES, OFF, round in that order (A goes on as Right does).
@@ -475,7 +710,7 @@ int PortOptionsRowChange(int row, int dir)
         PortSetEReaderExclusivesShared(!PortEReaderExclusivesShared());
         return 1;
     }
-    if ((kind == BOX_PINBALL || kind == BOX_MENU) && dir != 0)
+    if ((kind == BOX_PINBALL || kind == BOX_MENU) && (dir != 0 || i == TAB_ROW))
     {
         // Left/Right: the other tab (KEYS, PAD).
         PortSetPadTab(kind == BOX_MENU, !PortPadTab(kind == BOX_MENU));
@@ -509,6 +744,26 @@ int PortOptionsRowChange(int row, int dir)
         dir = 1;
     switch (ScreenItem(i))
     {
+    case SCREEN_VIEW:
+        sPending.view = !sPending.view;
+        break;
+    case SCREEN_DUAL:
+        sPending.dual = (sPending.dual + dir + PORT_DUAL_COUNT) % PORT_DUAL_COUNT;
+        break;
+    case SCREEN_SWAP:
+        sPending.swap = !sPending.swap;
+        break;
+    case SCREEN_GAP:
+        if (sPending.dual != PORT_DUAL_SPLIT)
+            return 0;
+        value = (sPending.gap / PORT_GAP_STEP + dir) * PORT_GAP_STEP;
+        if (value < 0 || value > PORT_GAP_MAX)
+            return 0;
+        sPending.gap = value;
+        break;
+    case SCREEN_ROTATION:
+        sPending.rotation = sPending.rotation == PORT_ROTATION_PORTRAIT ? PORT_ROTATION_LANDSCAPE : PORT_ROTATION_PORTRAIT;
+        break;
     case SCREEN_FULLSCREEN:
         sPending.fullscreen = !sPending.fullscreen;
         break;
@@ -516,16 +771,29 @@ int PortOptionsRowChange(int row, int dir)
         sPending.tate = (sPending.tate + dir + PORT_TATE_COUNT) % PORT_TATE_COUNT;
         break;
     case SCREEN_BONUS:
+        if (PortRetroOn())
+            return 0;
         sPending.bonus = !sPending.bonus;
         break;
     case SCREEN_FILTER:
         sPending.filter = (sPending.filter + dir + PORT_LCD_COUNT) % PORT_LCD_COUNT;
         break;
+    case SCREEN_BOTH:
+        if (sPending.filter == PORT_LCD_OFF || sPending.dual == PORT_DUAL_OFF)
+            return 0;
+        sPending.both = !sPending.both;
+        break;
     default:
     {
-        // In order: FILL, SNAP FILL, then the whole-number sizes that fit.
+        // In order: FILL, SNAP FILL, then the whole-number sizes that fit
+        // (not with SPLIT, which always fills both screens).
         int min = PortScaleMin(), max = PortScaleMax();
 
+        if (SplitChosen())
+        {
+            sPending.scale = sPending.scale == 0 ? PORT_SCALE_SNAP : 0;
+            break;
+        }
         count = 2 + (max >= min ? max - min + 1 : 0);
         value = sPending.scale == PORT_SCALE_SNAP ? 1 : sPending.scale == 0 ? 0 : 2 + sPending.scale - min;
         if (value < 0)
@@ -537,7 +805,7 @@ int PortOptionsRowChange(int row, int dir)
         break;
     }
     }
-    sEdited = PictureEdited() || sPending.bonus != PortBonusFull();
+    sEdited = PictureEdited() || OtherEdited();
     return 1;
 }
 
@@ -550,24 +818,50 @@ int PortOptionsRowEdited(int row)
         return 0;
     switch (ScreenItem(i))
     {
+    case SCREEN_VIEW:
+        return sPending.view != PortViewMode();
+    case SCREEN_DUAL:
+        return sPending.dual != PortDualChoice();
+    case SCREEN_SWAP:
+        return sPending.swap != PortSwapScreens();
+    case SCREEN_GAP:
+        return sPending.gap != PortHingeGap();
+    case SCREEN_ROTATION:
+        return sPending.rotation != PortRotation();
     case SCREEN_FULLSCREEN:
         return sPending.fullscreen != PortFullscreen();
     case SCREEN_TATE:
         return sPending.tate != PortTate();
     case SCREEN_FILTER:
         return sPending.filter != PortLcdFilter();
+    case SCREEN_BOTH:
+        return sPending.both != PortLcdBoth();
     case SCREEN_SCALE:
         return sPending.scale != PortScaleMode();
     case SCREEN_BONUS:
-        return sPending.bonus != PortBonusFull();
+        return sPending.bonus != PortBonusFullChoice();
     }
     return 0;
 }
 
-// CONFIRM CHANGES with nothing to confirm (drawn grey).
+// CONFIRM CHANGES with nothing to confirm, HINGE GAP and FILTER ON where they
+// do nothing, or BONUS STAGE while achievements
+// keep it on ORIGINAL (drawn grey).
 int PortOptionsRowDim(int row)
 {
     int i, kind = RowKind(row, &i);
 
+    if (kind == BOX_SCREEN && ScreenItem(i) == SCREEN_BONUS)
+        return PortRetroOn();
+    if (kind == BOX_SCREEN && ScreenItem(i) == SCREEN_GAP)
+    {
+        PendingRead();
+        return sPending.dual != PORT_DUAL_SPLIT;
+    }
+    if (kind == BOX_SCREEN && ScreenItem(i) == SCREEN_BOTH)
+    {
+        PendingRead();
+        return sPending.filter == PORT_LCD_OFF || sPending.dual == PORT_DUAL_OFF;
+    }
     return kind == BOX_SCREEN && ScreenItem(i) == SCREEN_CONFIRM && !sEdited;
 }

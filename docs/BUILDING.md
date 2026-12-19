@@ -23,6 +23,9 @@ controller support; see SDL's
 [Linux build notes](https://wiki.libsdl.org/SDL3/README-linux#build-dependencies)
 for the full list.
 
+RetroAchievements on Linux uses the system's libcurl (`libcurl.so.4`), opened
+when it's needed; the program runs without it.
+
 `zenity` is only for the ROM file picker; without it, drop the ROM on the
 window instead. If a file named `baserom.gba` is in the folder you start the
 program from, it's used without asking.

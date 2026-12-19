@@ -119,3 +119,14 @@ The port was checked against the mGBA emulator by dumping the game's state
 every frame of the attract-mode demos on both and comparing: identical, ball
 physics included. `JVPPBPORT_GBAVIEW=1` gives the original scrolling
 240x160 view for such comparisons.
+
+## Views, second screen, RetroAchievements
+
+`view.c` picks the part of the canvas each screen shows (the whole table, or a
+window that follows the ball), and `second.c` draws the score panel for
+Android devices with two screens.
+
+`retro.c` runs RetroAchievements' rcheevos library in casual mode.
+`retromem.c` copies the game's variables to their GBA addresses once per
+frame, which is the memory the achievements read. `retrologin.c` is the log-in
+window and `http.c` sends the requests (HTTPS only, on a thread of its own).

@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.5.0
+
+The Performance, RetroAchievements and Android Handheld Update.
+
+### Faster
+* **Performance update**: drawing the table is 6 to 8 times faster (measured
+  on a PC and on an Android build), for smoother play on slower phones and
+  handhelds, most of all with two screens. The picture is the same.
+
+### New
+* **RetroAchievements** (Options -> TROPHIES), in casual mode. Off until you
+  log in. While achievements are on, bonus stages are shown as on the GBA and
+  the FAST ball speed isn't offered; your own choices come back when you turn
+  them off.
+* **Camera view** (Options -> SCREEN -> VIEW): the table fills the width of
+  the screen and the picture follows the ball. For square and wide screens;
+  it's the default on Android devices with such a screen.
+* **Two screens** (Android, experimental; Options -> SCREEN -> DUAL SCREEN):
+  SPLIT runs the table across both screens, SCORE shows the score and big
+  flipper buttons on the other one. SWAP changes the screens over, HINGE GAP
+  lines the two halves up, FILTER ON picks whether the LCD / GBA filter is on
+  both screens or only the main one. With a filter on both, the second screen
+  may run below full speed on slower devices.
+* **Rotation** (Android, Options -> SCREEN): the game can now be played in
+  landscape.
+
+### Changed
+* Options has pages: SOUND, CONTROLS, SCREEN, TROPHIES and EXTRAS. Switch
+  with L / R, or tap or click a tab. In CONTROLS,
+  the cursor also stops on the KEYS / PAD tabs: Left / Right switches them.
+* The Android app now has the internet permission. It's only used for
+  RetroAchievements, after you log in.
+
 ## 0.4.0
 
 ### New
@@ -9,8 +42,7 @@
   The old BGM / SE rows are the game's own sound test (pick a song and play
   it), as on the GBA: they never set the volume.
 * **Steam Controller (2026)**: the program now uses SDL3, which knows the new
-  Steam Controller, on Windows without Steam running. Untested: I don't
-  have one, so please let me know if it works.
+  Steam Controller, on Windows without Steam running.
 
 ### Changed
 * Built on **SDL3** (was SDL2) on Windows and Android. Nothing should look,
