@@ -18,7 +18,7 @@
 // Only drawing changes: the game never knows.
 //
 // Settings: jvppbport.ini [Display] View (Whole, Camera), DualScreen (Off,
-// Split, Score), SwapScreens (0, 1), HingeGap (lines), Rotation. Without a choice: CAMERA on touch
+// Split, Score), SwapScreens (0, 1), HingeGap (lines), TopSize (%), Rotation. Without a choice: CAMERA on touch
 // devices whose screen is square or wider, WHOLE elsewhere; OFF (the other
 // screen is left alone).
 //
@@ -95,26 +95,31 @@ int PortSecondScreen(void)
 
         if (s && sscanf(s, "%dx%d@%f,%f", &w, &h, &dpi, &dpi2) >= 2)
         {
-            PortSecondArea(w, h, dpi, dpi2);
+            PortSecondArea(w, h, dpi, dpi2, 0, 0, getenv("JVPPBPORT_MODEL"));
             PortSecondApply();
         }
     }
     return gPortStaticView && sSecondW > 0;
 }
 
-static struct { int w, h; float mainDpi, secondDpi; int set; } sNewArea;
+static int sPanelW, sPanelH;
+static char sModel[96];
+static struct { int w, h, mainW, mainH; float mainDpi, secondDpi; int set; char model[96]; } sNewArea;
 static SDL_SpinLock sNewAreaLock;
 
 // The second screen's size (0, 0: gone), and both screens' real pixels per
 // inch (0: not known). Android calls this on its own thread, so it's only
 // put to use between frames (PortSecondApply).
-void PortSecondArea(int w, int h, float mainDpi, float secondDpi)
+void PortSecondArea(int w, int h, float mainDpi, float secondDpi, int mainW, int mainH, const char *model)
 {
     SDL_LockSpinlock(&sNewAreaLock);
     sNewArea.w = w;
     sNewArea.h = h;
     sNewArea.mainDpi = mainDpi;
     sNewArea.secondDpi = secondDpi;
+    sNewArea.mainW = mainW;
+    sNewArea.mainH = mainH;
+    SDL_strlcpy(sNewArea.model, model ? model : "", sizeof(sNewArea.model));
     sNewArea.set = 1;
     SDL_UnlockSpinlock(&sNewAreaLock);
 }
@@ -128,6 +133,9 @@ void PortSecondApply(void)
         sSecondH = sNewArea.h;
         sMainDpi = sNewArea.mainDpi;
         sSecondDpi = sNewArea.secondDpi;
+        sPanelW = sNewArea.mainW;
+        sPanelH = sNewArea.mainH;
+        SDL_strlcpy(sModel, sNewArea.model, sizeof(sModel));
         sNewArea.set = 0;
         fprintf(stderr, "JVPPBPort: second screen %dx%d, %.1f dpi (first %.1f dpi)\n", sSecondW, sSecondH, sSecondDpi, sMainDpi);
     }
@@ -231,20 +239,149 @@ void PortSetRotation(int mode)
 // the screens, as if they were behind the hinge, so that what crosses it goes
 // on in a straight line. (The whole hinge would be 75-85 lines on a Retroid
 // Pocket Duo Lite, too much of the table to hide.) The rest gets bigger.
-static int sGap = -1;
+// Panel pixels per inch, main and secondary. Use the panel specs instead
+// of Android's reported density, which can be identical on different panels.
+// Keep names stable: they are also the [Display] SplitPreset values.
+static const struct { const char *name; float main, second; } sPresets[] = {
+    {"AUTO", 0, 0},
+    {"AYN THOR", 367.2f, 419.5f},
+    {"DUO", 400.5f, 355.6f},
+    {"DUO LITE", 400.5f, 381.0f},
+    {"RG DDS", 300, 300},
+    {"RG DS", 200, 200},
+    {"POCKET DS", 314.7f, 256},
+    {"MANUAL", 0, 0}
+};
+static int sPreset = -1;
 
-int PortHingeGap(void)
+int PortPresetCount(void)
 {
-    if (sGap < 0)
-        sGap = SDL_clamp(PortSettingGetInt("Display", "HingeGap", 24), 0, PORT_GAP_MAX);
-    return sGap;
+    return sizeof(sPresets) / sizeof(sPresets[0]);
 }
 
-void PortSetHingeGap(int lines)
+const char *PortPresetName(int preset)
 {
-    sGap = lines;
-    PortSettingSetInt("Display", "HingeGap", lines);
+    return sPresets[preset].name;
+}
+
+static struct PortCalibration sManual;
+static int sManualSaved;
+
+static int ReadPreset(const char *key, int limit)
+{
+    const char *name = PortSettingGet("Display", key);
+    for (int i = 1; name && i < limit; i++)
+        if (!SDL_strcasecmp(name, PortPresetName(i)))
+            return i;
+    return PORT_AUTO;
+}
+
+int PortSplitPreset(void)
+{
+    if (sPreset < 0)
+    {
+        sPreset = ReadPreset("SplitPreset", PortPresetCount());
+        sManual.top = SDL_clamp(PortSettingGetInt("Display", "TopSize", 100), PORT_TOP_MIN, 100);
+        sManual.bottom = SDL_clamp(PortSettingGetInt("Display", "BottomSize", 100), PORT_TOP_MIN, 100);
+        sManual.gap = SDL_clamp(PortSettingGetInt("Display", "HingeGap", PORT_DEFAULT_GAP), 0, PORT_GAP_MAX);
+        sManualSaved = PortSettingGet("Display", "ManualBase") != NULL;
+        sManual.base = sManualSaved ? ReadPreset("ManualBase", PORT_MANUAL)
+                     : sPreset == PORT_MANUAL ? PORT_AUTO : sPreset;
+        // An older install may already have a custom hinge or top size.
+        if (!sManualSaved && (sManual.top != 100 || sManual.bottom != 100 || sManual.gap != PORT_DEFAULT_GAP))
+            sPreset = PORT_MANUAL;
+        if (sPreset == PORT_MANUAL)
+            sManualSaved = 1;
+    }
+    return sPreset;
+}
+
+struct PortCalibration PortCalibration(void)
+{
+    PortSplitPreset();
+    return sManual;
+}
+
+void PortSetSplitPreset(int preset, struct PortCalibration manual)
+{
+    // Until MANUAL is used, start it from the last confirmed preset.
+    if (preset == PORT_MANUAL || manual.base != sManual.base || manual.top != sManual.top
+        || manual.bottom != sManual.bottom || manual.gap != sManual.gap)
+        sManualSaved = 1;
+    if (!sManualSaved)
+        manual.base = preset;
+    sPreset = preset;
+    sManual = manual;
+    PortSettingSet("Display", "SplitPreset", PortPresetName(preset));
+    if (sManualSaved)
+    {
+        PortSettingSet("Display", "ManualBase", PortPresetName(manual.base));
+        PortSettingSetInt("Display", "TopSize", manual.top);
+        PortSettingSetInt("Display", "BottomSize", manual.bottom);
+        PortSettingSetInt("Display", "HingeGap", manual.gap);
+    }
     PortSettingsSave();
+}
+
+int PortTopSize(void) { return PortSplitPreset() == PORT_MANUAL ? sManual.top : 100; }
+int PortBottomSize(void) { return PortSplitPreset() == PORT_MANUAL ? sManual.bottom : 100; }
+int PortHingeGap(void) { return PortSplitPreset() == PORT_MANUAL ? sManual.gap : PORT_DEFAULT_GAP; }
+
+// Match the real panel pair, independent of rotation, window insets and SWAP.
+// Avoid mistaking a phone connected to an external monitor for a handheld.
+static int AutoPreset(void)
+{
+    int w = sPanelW ? sPanelW : sAreaW, h = sPanelH ? sPanelH : sAreaH;
+    int x = SDL_max(w, h), y = SDL_min(w, h);
+    int a = SDL_max(sSecondW, sSecondH), b = SDL_min(sSecondW, sSecondH);
+
+    if (x == 1920 && y == 1080)
+    {
+        if (a == 1240 && b == 1080)
+            return PORT_THOR;
+        if (a == 1280 && b == 960)
+        {
+            // Same pixel counts, different physical widths. Prefer the model.
+            if (SDL_strcasestr(sModel, "lite"))
+                return PORT_LITE;
+            if (SDL_strcasestr(sModel, "duo"))
+                return PORT_DUO;
+            if (sMainDpi > 390 && sMainDpi < 410)
+            {
+                if (sSecondDpi > 345 && sSecondDpi < 366)
+                    return PORT_DUO;
+                if (sSecondDpi > 371 && sSecondDpi < 390)
+                    return PORT_LITE;
+            }
+        }
+    }
+    if (x == 1200 && y == 720 && a == 960 && b == 720)
+        return PORT_DDS;
+    if (x == 640 && y == 480 && a == 640 && b == 480)
+        return PORT_DS;
+    if (x == 1920 && y == 1080 && a == 1024 && b == 768)
+        return PORT_POCKET;
+    return PORT_AUTO;
+}
+
+static int CanEstimate(void)
+{
+    return sMainDpi >= 100 && sMainDpi <= 800 && sSecondDpi >= 100 && sSecondDpi <= 800
+        && sMainDpi < 2 * sSecondDpi && sSecondDpi < 2 * sMainDpi && sMainDpi != sSecondDpi;
+}
+
+const char *PortAutoName(void)
+{
+    int preset = AutoPreset();
+    return preset ? PortPresetName(preset) : CanEstimate() ? "ESTIMATED" : "FALLBACK";
+}
+
+static int EffectivePreset(void)
+{
+    int preset = PortSplitPreset();
+    if (preset == PORT_MANUAL)
+        preset = sManual.base;
+    return preset ? preset : AutoPreset();
 }
 
 // ---- This frame's rectangles ----
@@ -294,6 +431,12 @@ static int EvenSplitLines(void)
     float top = topH, bottom = bottomH;
     int lines = PORT_CANVAS_HEIGHT - PortHingeGap();
 
+    int preset = EffectivePreset();
+    if (preset)
+    {
+        topDpi = PortSwapScreens() ? sPresets[preset].second : sPresets[preset].main;
+        bottomDpi = PortSwapScreens() ? sPresets[preset].main : sPresets[preset].second;
+    }
     if (topDpi > 0 && bottomDpi > 0)
         top /= topDpi, bottom /= bottomDpi;
     if (top + bottom <= 0)
@@ -318,6 +461,25 @@ static int SplitLines(void)
         return lines;
     mine = Clamp(sAreaH / n, PORT_SPLIT_MIN, both - PORT_SPLIT_MIN);
     return PortSwapScreens() ? both - mine : mine;
+}
+
+// Pick one physical size that fits both panels. In particular, the Thor's
+// lower panel can run out of width even when the heights match perfectly.
+// SNAP still selects the split line. Matching widths can need a fraction.
+float PortPresetScale(int second)
+{
+    int preset = EffectivePreset();
+    float mainFit, secondFit, inches;
+
+    float mainDpi = preset ? sPresets[preset].main : sMainDpi;
+    float secondDpi = preset ? sPresets[preset].second : sSecondDpi;
+
+    if ((!preset && !CanEstimate()) || !sSplitLine || sAreaW <= 0 || sAreaH <= 0 || sSecondW <= 0 || sSecondH <= 0)
+        return 0;
+    mainFit = SDL_min((float)sAreaW / sMain.w, (float)sAreaH / sMain.h);
+    secondFit = SDL_min((float)sSecondW / sSecond.w, (float)sSecondH / sSecond.h);
+    inches = SDL_min(mainFit / mainDpi, secondFit / secondDpi);
+    return inches * (second ? secondDpi : mainDpi);
 }
 
 static struct PortRect Rows(int y, int h)

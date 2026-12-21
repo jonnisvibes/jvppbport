@@ -1455,10 +1455,14 @@ static int DrawOptionsPanel(void)
         }
         else if (PortOptionsRowHasArrows(r))
         {
-            PanelArrow(PANEL_VALUE_X - 26, ry, -1);
-            PanelArrow(PANEL_VALUE_X + 24, ry, 1);
+            int dim = PortOptionsRowDim(r);
+            if (!dim)
+            {
+                PanelArrow(PANEL_VALUE_X - 26, ry, -1);
+                PanelArrow(PANEL_VALUE_X + 24, ry, 1);
+            }
             PortDrawBoldText(PANEL_VALUE_X - PortBoldTextWidth(value) / 2, ry, value,
-                             PortOptionsRowEdited(r) ? 0xFFFFD84A : 0xFFFFFFFF, 0xFF000000, PanelPut);
+                             dim ? 0xFFA0A0A0 : PortOptionsRowEdited(r) ? 0xFFFFD84A : 0xFFFFFFFF, 0xFF000000, PanelPut);
         }
         else
         {

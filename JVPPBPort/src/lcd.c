@@ -1,6 +1,7 @@
 // JVPPBPort: the LCD filter (Options -> SCREEN -> FILTER). Makes the picture
 // look like a handheld's LCD instead of sharp square pixels:
 //   OFF  sharp pixels, as before.
+//   SHARP  step 2 alone, without the grid, trail or color changes.
 //   LCD  every game pixel is a little LCD cell: red, green and blue
 //        subpixel stripes with thin dark gaps between cells.
 //   GBA  the LCD cells plus the Game Boy Advance screen's own colors (paler
@@ -49,7 +50,7 @@
 // PortLcdBlowUp does steps 3 and 4 there with the same masks. Steps 1 and 5
 // are the same code, with tables and a trail of their own (sColors[1]).
 //
-// Test: JVPPBPORT_LCD=off|lcd|gba picks the filter without Options (not
+// Test: JVPPBPORT_LCD=off|lcd|gba|sharp picks the filter without Options (not
 // saved). JVPPBPORT_SHOTS also saves win_<frame>.bmp (the window's real
 // pixels) while a filter is on.
 #include <math.h>
@@ -82,7 +83,7 @@ static const double sGbaColors[3][3] = {
 #define TRAIL 96           // of 256: how much of the last frame stays (GBA)
 #define KNEE 0.7           // colors up to this brightness come out unchanged (step 5)
 
-static const char *const sNames[] = {"Off", "Lcd", "Gba"};
+static const char *const sNames[] = {"Off", "Lcd", "Gba", "Sharp"};
 static int sMode = -1;
 
 static int ModeFromName(const char *s)
@@ -213,7 +214,7 @@ const uint32_t *PortLcdProcess(const uint32_t *canvas, int w, int h, int second,
     int filter = second ? PortLcdSecondFilter() : PortLcdFilter();
     int x, y, n = w * h, gba = filter == PORT_LCD_GBA;
 
-    if (filter == PORT_LCD_OFF || (!gba && !l->haveCorrection))
+    if (filter == PORT_LCD_OFF || filter == PORT_LCD_SHARP || (!gba && !l->haveCorrection))
     {
         l->haveLast = 0;
         return canvas;
@@ -557,7 +558,7 @@ static void MakeMasks(SDL_Renderer *renderer, int outW, int outH, float x0, floa
 
 static int MakeBig(SDL_Renderer *renderer, int w, int h, int k)
 {
-    if (sBig && sBigW == w * k && sBigH == h * k)
+    if (sBig && sK == k && sBigW == w * k && sBigH == h * k)
         return 1;
     if (sBig)
         SDL_DestroyTexture(sBig);
@@ -580,6 +581,7 @@ int PortLcdDraw(SDL_Renderer *renderer, SDL_Texture *picture, int w, int h, floa
                 int gx, int gy, int gw, int gh)
 {
     int outW, outH, logicalW, logicalH, k, maxK, direct;
+    int sharp = PortLcdFilter() == PORT_LCD_SHARP;
     SDL_FRect dst, gameDst, src, maskF;
     SDL_Rect maskRect;
 
@@ -588,10 +590,14 @@ int PortLcdDraw(SDL_Renderer *renderer, SDL_Texture *picture, int w, int h, floa
         return 0;
     if (!SDL_GetRenderOutputSize(renderer, &outW, &outH) || outW <= 0 || outH <= 0)
         return 0;
-    if (scale < 1.5f)
+    // SHARP uses just the nearest enlargement and linear final pass.
+    // At whole scales the ordinary draw already gives those exact pixels.
+    if (sharp && fabsf(scale - roundf(scale)) < 0.0001f)
+        return 0;
+    if (!sharp && scale < 1.5f)
         return 0;  // no room for cells (and nothing to smooth)
 
-    k = (int)ceilf(scale - 0.01f);
+    k = (int)ceilf(sharp ? scale : scale - 0.01f);
     maxK = 16;
     if (PortMaxTextureSize(renderer) > 0)
     {
@@ -601,8 +607,8 @@ int PortLcdDraw(SDL_Renderer *renderer, SDL_Texture *picture, int w, int h, floa
     if (k > maxK)
         k = maxK;
     // (The masks before the big picture: it may not be needed then.)
-    if (outW != sMaskW || outH != sMaskH || scale != sMaskScale || x0 != sMaskX || y0 != sMaskY
-        || PortLcdFilter() != sMaskMode || PortTate() != sMaskTate || !sCols || !sRows)
+    if (!sharp && (outW != sMaskW || outH != sMaskH || scale != sMaskScale || x0 != sMaskX || y0 != sMaskY
+        || PortLcdFilter() != sMaskMode || PortTate() != sMaskTate || !sCols || !sRows))
     {
         MakeMasks(renderer, outW, outH, x0, y0, scale);
         sMaskMode = PortLcdFilter();
@@ -610,14 +616,14 @@ int PortLcdDraw(SDL_Renderer *renderer, SDL_Texture *picture, int w, int h, floa
     }
     // At whole scales SDL's scaling gives the very same pixels in one draw; in
     // between its edges are a little different, so the big picture stays.
-    direct = sLight && fabsf(scale - roundf(scale)) < 0.001f && fabsf(x0 - roundf(x0)) < 0.001f && fabsf(y0 - roundf(y0)) < 0.001f;
+    direct = !sharp && sLight && fabsf(scale - roundf(scale)) < 0.001f && fabsf(x0 - roundf(x0)) < 0.001f && fabsf(y0 - roundf(y0)) < 0.001f;
     if (!direct && !MakeBig(renderer, w, h, k))
     {
         fprintf(stderr, "JVPPBPort: LCD filter not available: %s\n", SDL_GetError());
         sBroken = 1;
         return 0;
     }
-    sColors[0].haveCorrection = 1;
+    sColors[0].haveCorrection = !sharp;
 
     // The window's pixels from here on (the logical size is put back after).
     PortGetLogicalSize(renderer, &logicalW, &logicalH);
@@ -648,6 +654,12 @@ int PortLcdDraw(SDL_Renderer *renderer, SDL_Texture *picture, int w, int h, floa
         SDL_SetTextureBlendMode(sBig, SDL_BLENDMODE_NONE);
         SDL_SetTextureAlphaMod(sBig, 255);
         SDL_RenderTexture(renderer, sBig, NULL, &dst);
+    }
+
+    if (sharp)
+    {
+        PortSetLogicalSize(renderer, logicalW, logicalH);
+        return 1;
     }
 
     // The cells, over the game's canvas only (whole window pixels: the
@@ -700,7 +712,8 @@ const struct PortLcdMask *PortLcdSecondMask(int w, int h, int outW, int outH, in
     static int lastFilter, lastW, lastH;
     struct PortLcdMask *m = &sSecondMask;
     float sx = (float)outW / w, sy = (float)outH / h;
-    int on = PortLcdSecondFilter() != PORT_LCD_OFF && sx >= 1.5f && sy >= 1.5f && outW <= PORT_LCD_MASK_MAX && outH <= PORT_LCD_MASK_MAX;
+    int sharp = PortLcdSecondFilter() == PORT_LCD_SHARP;
+    int on = PortLcdSecondFilter() != PORT_LCD_OFF && (sharp || (sx >= 1.5f && sy >= 1.5f)) && outW <= PORT_LCD_MASK_MAX && outH <= PORT_LCD_MASK_MAX;
     int x0 = (int)floorf(gx * sx), y0 = (int)floorf(gy * sy);
     int x1 = (int)ceilf((gx + gw) * sx), y1 = (int)ceilf((gy + gh) * sy), i;
 
@@ -712,10 +725,12 @@ const struct PortLcdMask *PortLcdSecondMask(int w, int h, int outW, int outH, in
     lastFilter = PortLcdSecondFilter();
     lastW = w, lastH = h;
     m->version++;
-    m->on = sColors[1].haveCorrection = on;
+    m->on = on;
+    m->sharp = sharp;
+    sColors[1].haveCorrection = on && !sharp;
     m->outW = outW, m->outH = outH;
     m->x0 = x0, m->y0 = y0, m->x1 = x1, m->y1 = y1;
-    if (on)
+    if (on && !sharp)
     {
         static uint32_t rows[PORT_LCD_MASK_MAX];
 
@@ -774,6 +789,59 @@ static const uint8_t *LightLine(const struct PortLcdMask *m, int row, int swap)
     return lines[row];
 }
 
+// The second display has no SDL renderer. Blend only where an output pixel
+// straddles two source pixels. Weight is the fraction on the right/bottom.
+// Work on red and blue together, without letting the channels overflow.
+static uint32_t MixPixel(uint32_t a, uint32_t b, unsigned weight)
+{
+    unsigned rb = (a & 0xff00ff) * (256 - weight) + (b & 0xff00ff) * weight;
+    unsigned g = (a & 0xff00) * (256 - weight) + (b & 0xff00) * weight;
+
+    return 0xff000000 | (((rb + 0x800080) >> 8) & 0xff00ff) | (((g + 0x8000) >> 8) & 0xff00);
+}
+
+static void SharpSecond(uint32_t *out, int stride, const uint32_t *picture, int w, int h,
+                        int outW, int outH, int swap)
+{
+    static uint32_t rows[2][PORT_LCD_MASK_MAX];
+    int x, y, made = -1;
+
+    for (y = 0; y < outH; y++, out += stride)
+    {
+        int sy = y * h / outH;
+        int extra = (y + 1) * h - (sy + 1) * outH;
+        uint32_t *row = rows[sy & 1];
+
+        // Expand each source row just once, keeping the next for the blend.
+        while (made < sy + (extra > 0))
+        {
+            const uint32_t *src = picture + (++made) * w;
+            uint32_t *dest = rows[made & 1];
+
+            for (x = 0; x < outW; x++)
+            {
+                int sx = x * w / outW;
+                int right = (x + 1) * w - (sx + 1) * outW;
+                uint32_t c = src[sx];
+
+                if (right > 0)
+                    c = MixPixel(c, src[sx + 1], (right * 256 + w / 2) / w);
+                dest[x] = swap ? 0xff000000 | (c & 0xff00) | (c >> 16 & 0xff) | (c & 0xff) << 16 : c;
+            }
+        }
+        if (extra > 0)
+        {
+            unsigned weight = (extra * 256 + h / 2) / h;
+            const uint32_t *next = rows[(sy + 1) & 1];
+
+            for (x = 0; x < outW; x++)
+                out[x] = MixPixel(row[x], next[x], weight);
+        }
+        else
+            memcpy(out, row, outW * sizeof(*row));
+    }
+}
+
 // Blows a picture up to a screen's real pixels: square pixels, each the same
 // size give or take one, with the filter's cells if there's a mask. `swap`:
 // red and blue change places (Android's RGBX). Only one thread may use it.
@@ -784,6 +852,15 @@ void PortLcdBlowUp(uint32_t *out, int outW, int outH, int stride, const uint32_t
     static uint32_t *plain, *line;  // (put together here: a screen's own memory can be very slow to read)
     int x, y, sy, row, lastSy = -1, lastRow = -1, masked = m && m->on && m->outW == outW && m->outH == outH;
 
+    if (masked && m->sharp)
+    {
+        if (outW >= w && outH >= h)
+        {
+            SharpSecond(out, stride, picture, w, h, outW, outH, swap);
+            return;
+        }
+        masked = 0;
+    }
     if (columnsFor != w || columnsW != outW)
     {
         columns = SDL_realloc(columns, outW * sizeof(*columns));

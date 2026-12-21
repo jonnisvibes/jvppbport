@@ -208,7 +208,7 @@ static void DrawSecond(const uint32_t *picture, int w, int h, const struct PortL
 
 void PortAndroidSecondTiming(void)
 {
-    static const char *const duals[] = {"off", "split", "score"}, *const filters[] = {"off", "lcd", "gba"};
+    static const char *const duals[] = {"off", "split", "score"}, *const filters[] = {"off", "lcd", "gba", "sharp"};
     int n = SDL_SetAtomicInt(&sBlowUps, 0), us = SDL_SetAtomicInt(&sBlowUpUs, 0), lock = SDL_SetAtomicInt(&sLockUs, 0);
     int post = SDL_SetAtomicInt(&sPostUs, 0), given = SDL_SetAtomicInt(&sGiven, 0), dropped = SDL_SetAtomicInt(&sDropped, 0);
     double each = 1000.0 * (n > 0 ? n : 1);
@@ -300,12 +300,17 @@ void PortAndroidShowSecond(int on)
 }
 
 JNIEXPORT void JNICALL Java_com_jvppbport_JVPPBActivity_nativeSecondArea(JNIEnv *env, jclass cls, jint w, jint h,
-                                                                         jfloat mainDpi, jfloat secondDpi)
+                                                                         jfloat mainDpi, jfloat secondDpi,
+                                                                         jint mainW, jint mainH, jstring model)
 {
-    (void)env, (void)cls;
+    const char *name = model ? (*env)->GetStringUTFChars(env, model, NULL) : NULL;
+
+    (void)cls;
     if (w > 0)
         StartSecond();
-    PortSecondArea(w, h, mainDpi, secondDpi);
+    PortSecondArea(w, h, mainDpi, secondDpi, mainW, mainH, name);
+    if (name)
+        (*env)->ReleaseStringUTFChars(env, model, name);
 }
 
 JNIEXPORT void JNICALL Java_com_jvppbport_JVPPBActivity_nativeSecondSurface(JNIEnv *env, jclass cls, jobject surface)

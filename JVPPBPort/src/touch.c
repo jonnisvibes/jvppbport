@@ -134,6 +134,7 @@ static struct Surface
     uint32_t *pixels;
     // The canvas last shown (the part of it this screen has, view.c).
     int canvasW, canvasH;
+    int alignHinge;        // this half has a matched scale or a manual size
     // The strip (worked out by Layout()).
     int stripY, buttonR, leftX, rightX, buttonY, pauseR;
 } sSurfaces[2] = {
@@ -288,6 +289,16 @@ void PortTouchMenuSize(int lines, int *w, int *h)
     FitScreen(PORT_CANVAS_WIDTH, lines, w, h);
 }
 
+static int Split(void);
+
+// Size follows the table half even after SWAP.
+int PortTouchPanelSize(void)
+{
+    if (!Split())
+        return 100;
+    return SECOND == PortSwapScreens() ? PortTopSize() : PortBottomSize();
+}
+
 static void Layout(int windowW, int windowH)
 {
     // (The attract demo shows the game's canvas too.)
@@ -311,6 +322,20 @@ static void Layout(int windowW, int windowH)
         FitScreen(gameW, gameH + (SECOND || Wide() ? 0 : MIN_STRIP), &sScreenW, &sScreenH);
     else
         sScreenW = sCanvasW, sScreenH = sCanvasH;  // a menu's canvas is the screen (PortTouchMenuSize)
+    float scale = Split() ? PortPresetScale(SECOND) : 0;
+    if (scale > 0)
+    {
+        sScreenW = SDL_clamp((int)(windowW / scale + 0.5f), gameW, MAX_SCREEN_W);
+        sScreenH = SDL_clamp((int)(windowH / scale + 0.5f), gameH, MAX_SCREEN_H);
+    }
+    // More cabinet around the same table pixels. Scale both axes together.
+    int percent = PortTouchPanelSize();
+    S->alignHinge = scale > 0 || percent < 100;
+    if (percent < 100)
+    {
+        sScreenW = SDL_min(MAX_SCREEN_W, (sScreenW * 100 + percent / 2) / percent);
+        sScreenH = SDL_min(MAX_SCREEN_H, (sScreenH * 100 + percent / 2) / percent);
+    }
     sGameX = (sScreenW - gameW) / 2;
     sPauseR = 11;
 
@@ -394,6 +419,8 @@ static int CanvasX(void)
 
 static int CanvasY(void)
 {
+    if (Split() && S->alignHinge)
+        return SECOND == PortSwapScreens() ? sScreenH - sCanvasH : 0;
     if (SECOND)
         return 0;
     return GameOn() && HasButtons() && !Wide() ? 0 : (sScreenH - sCanvasH) / 2;
@@ -489,13 +516,19 @@ void PortTouchSetWindow(int windowW, int windowH)
 static void SetCanvasSize(int w, int h)
 {
     static struct Surface last[2];
+    static int lastSize[2];
+    static float lastScale[2];
+    float scale = Split() ? PortPresetScale(SECOND) : 0;
     struct Surface *l = &last[SECOND];
     int game = (GameOn() || gMain.mainState == STATE_GAME_IDLE) | PortTouchControls() << 1;
 
     sCanvasW = w;
     sCanvasH = h;
-    if (l->canvasW == w && l->canvasH == h && l->windowW == sWindowW && l->windowH == sWindowH && l->gameX == game)
+    if (lastScale[SECOND] == scale && lastSize[SECOND] == PortTouchPanelSize()
+        && l->canvasW == w && l->canvasH == h && l->windowW == sWindowW && l->windowH == sWindowH && l->gameX == game)
         return;
+    lastScale[SECOND] = scale;
+    lastSize[SECOND] = PortTouchPanelSize();
     *l = *S;
     l->gameX = game;
     Layout(sWindowW, sWindowH);

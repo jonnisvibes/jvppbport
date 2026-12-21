@@ -29,6 +29,8 @@ void PortAudioRestartDma(void);
 // Volume (audio.c): levels 0 (off) to PORT_VOLUME_MAX, kept in the .ini.
 #define PORT_VOLUME_MAX 10
 #define PORT_VOLUME_GAIN_ONE (PORT_VOLUME_MAX * PORT_VOLUME_MAX)
+int PortLowLatency(void);
+void PortToggleLowLatency(void);
 int PortMusicVolume(void);
 int PortEffectsVolume(void);
 void PortSetMusicVolume(int level);
@@ -242,16 +244,29 @@ int PortViewMatters(void);
 enum { PORT_ROTATION_UNSET, PORT_ROTATION_PORTRAIT, PORT_ROTATION_LANDSCAPE };
 int PortRotationChoice(void);  // UNSET: nothing chosen yet
 int PortRotation(void);        // never UNSET
+int PortSplitPreset(void);
+const char *PortPresetName(int preset);
+int PortPresetCount(void);
+enum { PORT_AUTO, PORT_THOR, PORT_DUO, PORT_LITE, PORT_DDS, PORT_DS, PORT_POCKET, PORT_MANUAL };
+struct PortCalibration { int base, top, bottom, gap; };
+#define PORT_DEFAULT_GAP 24
+struct PortCalibration PortCalibration(void);
+void PortSetSplitPreset(int preset, struct PortCalibration manual);
+const char *PortAutoName(void);
+float PortPresetScale(int second);
+#define PORT_TOP_MIN 70
+int PortTopSize(void);
+int PortBottomSize(void);
+int PortTouchPanelSize(void);
 #define PORT_GAP_STEP 8
 #define PORT_GAP_MAX 48
 #define PORT_SPLIT_MIN 180      // SPLIT: the fewest lines a screen shows (a GBA screen and a bit, for pop-ups)
 int PortHingeGap(void);        // SPLIT: table lines hidden between the screens
-void PortSetHingeGap(int lines);
 void PortSetRotation(int mode);
 int PortTouchWide(void);                                // touch.c
 void PortTouchMenuSize(int lines, int *w, int *h);      // touch.c
 int PortSecondScreen(void);
-void PortSecondArea(int w, int h, float mainDpi, float secondDpi);  // any thread
+void PortSecondArea(int w, int h, float mainDpi, float secondDpi, int mainW, int mainH, const char *model);  // any thread
 void PortSecondApply(void);
 void PortSecondSize(int *w, int *h);
 int PortDualChoice(void);
@@ -457,6 +472,7 @@ enum
     PORT_LCD_OFF,
     PORT_LCD_GRID,
     PORT_LCD_GBA,
+    PORT_LCD_SHARP,
     PORT_LCD_COUNT
 };
 int PortLcdFilter(void);
@@ -470,7 +486,7 @@ const uint32_t *PortLcdProcess(const uint32_t *canvas, int w, int h, int second,
 struct PortLcdMask
 {
     int version;                        // changes with everything below
-    int on, outW, outH;                 // the screen's real pixels
+    int on, sharp, outW, outH;                 // the screen's real pixels
     int x0, y0, x1, y1;                 // the game's part of it
     uint32_t cols[PORT_LCD_MASK_MAX];   // stripes and column gaps (ARGB)
     uint8_t rows[PORT_LCD_MASK_MAX];    // row gaps

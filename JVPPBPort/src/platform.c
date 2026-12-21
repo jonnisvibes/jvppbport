@@ -292,7 +292,7 @@ static void PictureRect(int outW, int outH, int w, int h, float *x, float *y, fl
         // touch.c made the picture the size for its scale: whole pixels if
         // one was chosen. (Not in a PC window that only pretends to be a phone.)
 #ifdef __ANDROID__
-        n = n != 0 ? (int)fit : 0;
+        n = n != 0 && PortTouchPanelSize() == 100 && !PortPresetScale(0) ? (int)fit : 0;
 #else
         n = 0;
 #endif

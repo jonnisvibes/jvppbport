@@ -14,10 +14,9 @@ The program takes what it needs from the ROM and keeps it in its data folder.
 Fan project, not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK
 or The Pokémon Company.
 
-> **New in 0.5.0, the Performance, RetroAchievements and Android Handheld
-> Update:** drawing the table is 6 to 8 times faster, RetroAchievements (casual
-> mode), a camera view for square and wide screens, and an experimental
-> two-screen mode for Android handhelds.
+> **New in 0.6.0** — a sharp bilinear filter for smoother motion at FILL,
+> automatic and manual sizing for dual-screen Android handhelds, and an
+> audio option for phones that lose sound after startup.
 > See [CHANGELOG.md](CHANGELOG.md) for everything.
 
 ## Features
@@ -37,7 +36,7 @@ or The Pokémon Company.
 * Rumble on controllers (and the phone's vibration on Android) through the
   game's own Game Boy Player rumble (Options → RUMBLE).
 * Music and sound effects volume, each from off to 10 (Options → SOUND).
-* Optional LCD / GBA screen filters, whole-number scaling and, on Windows, Tate
+* Optional SHARP, LCD and GBA filters, whole-number scaling and, on Windows, Tate
   mode for a monitor turned on its side (Options → SCREEN).
 * Saves are real GBA saves: your save works in an emulator and the other way round.
 * A new **FAST** ball speed for a new challenge, next to SLOW and NORMAL in
@@ -154,6 +153,12 @@ top-left corner, or the phone's Back.
 * **OFF**: no on-screen controls, for playing with a controller or keyboard.
   Taps still work the menus and prompts.
 
+**Options → SOUND → LOW LATENCY** is ON by default, as in 0.5.0.
+If your phone goes silent soon after launch, try OFF to request a standard
+audio stream. Sound may pause briefly while switching. If you hear gaps or
+extra delay with Bluetooth earbuds, try ON again. This setting only changes
+the game's audio request. Your earbuds have their own settings.
+
 **Controllers and keyboards** work on Android too, with the same defaults as
 on Windows; change them in Options (the PAD tab is shown first on Android).
 
@@ -173,20 +178,44 @@ Options → SCREEN has:
   (default), SPLIT (the table runs across both screens) or SCORE (the score
   and big flipper buttons on the other screen). **SWAP** changes the two
   screens over.
-* **HINGE GAP** (SPLIT only): hides a strip of the table behind the hinge, so
-  that ramps and walls line up across the two screens. OFF shows all of it.
+* **PRESET** (SPLIT only) matches the table width across both screens.
+  **AUTO** is the default. Check **DETECTED** to see which preset it chose.
+  ESTIMATED means the game used the screen sizes and pixel densities
+  Android reported. FALLBACK keeps the previous layout when those numbers
+  are missing or unreliable.
+* If AUTO gets it wrong, select AYN THOR, DUO or DUO LITE (Retroid Pocket),
+  RG DDS or RG DS (Anbernic), or POCKET DS (AYANEO). The Duo and Duo Lite
+  have different lower screen sizes despite sharing the same resolution.
+* **MANUAL** unlocks the following adjustments. **BASE** starts with the
+  last preset you confirmed. You can change it here. Switching away from
+  MANUAL and back restores your saved adjustments.
+  * **TOP SIZE** and **BOTTOM SIZE** range from 70% to 100%. Lower the
+    wider half until the side walls line up. The settings follow the table
+    halves when you use SWAP.
+  * **HINGE GAP** hides a strip of the table behind the hinge so ramps and
+    walls line up. OFF shows the entire table.
+  * **RESET TO BASE** restores both sizes to 100% and the gap to 24.
+    Choose **CONFIRM CHANGES** to save.
+* If you already customized the hinge gap or table size, the game starts
+  in MANUAL to keep those adjustments.
 * **ROTATION** (Android): PORTRAIT or LANDSCAPE.
 * **FULLSCREEN** (Windows): the same as Alt+Enter or F11.
 * **TATE MODE** (Windows): for a monitor stood on its side, with Windows left
   in landscape. ON = the monitor turned clockwise, REVERSE = turned the other
   way. The picture is turned so it fills the monitor.
-* **FILTER**: OFF, LCD (the screen's pixel grid) or GBA (the grid plus the
-  GBA screen's colors). Filters look best at SNAP FILL or 2X and above.
+* **FILTER** defaults to OFF. Try **SHARP** (sharp bilinear) if pixels look
+  uneven or shimmer as the ball moves at FILL. It smooths the edges between
+  pixels and keeps the original colors. LCD adds a pixel grid and GBA adds
+  the original screen's colors to that grid. LCD and GBA look best at
+  SNAP FILL or 2X and above. On the main screen, LCD and GBA already
+  use sharp bilinear scaling at fractional sizes when the grid is active.
+  If the grid looks striped, try SNAP FILL or switch to SHARP.
 * **FILTER ON** (Android devices with two screens): BOTH (default) or MAIN, the
   main screen only. With a filter on both screens, the second one may run
   below full speed on slower devices: try MAIN then, or no filter.
 * **SCALE**: FILL, SNAP FILL or a whole number (1X, 2X, …). With DUAL SCREEN
-  on SPLIT, only FILL and SNAP FILL: both screens are always filled.
+  on SPLIT, choose FILL or SNAP FILL. Matching the widths or
+  adjusting either size can give a fractional scale even at SNAP FILL.
 * **BONUS STAGE**: FULL (default) shows each bonus stage in full; ORIGINAL
   shows the GBA's window onto it, which scrolls a little. The ball plays the
   same either way.
@@ -353,11 +382,11 @@ three files in a zip and attach it along with `jvppbport.log`.
 
 ## How this was made
 
-This port was written with AI. The platform layer (the software renderer,
-sound, input, touch controls, the whole-table view, the redrawn menus, the
-ROM setup) and the small, clearly marked changes to the game code were
-written by Claude, Anthropic's AI model, using Claude Code, directed and
-playtested by [jonnisvibes](https://github.com/jonnisvibes).
+[jonnisvibes](https://github.com/jonnisvibes) directs and playtests this
+port. Through 0.5.0, Anthropic's Claude wrote the platform layer and the
+marked changes to the game code using Claude Code. Starting with 0.6.0,
+development continues with OpenAI's Codex. This includes the port's
+rendering, sound, input, menus and ROM setup.
 
 The game code itself (`src/`, `include/`) is the work of the people of
 [pret](https://github.com/pret/pokepinballrs), who decompiled the game by

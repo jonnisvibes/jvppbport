@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.0
+
+* **Sharp bilinear filter** ([#9](../../issues/9)). Choose Options → SCREEN →
+  FILTER → SHARP to reduce pixel shimmer at FILL without adding an LCD grid.
+* **Adjustable table width in SPLIT** ([#8](../../issues/8)). On some
+  devices, including the AYN Thor, the upper half of the table looked wider
+  than the lower half. **AUTO** now tries to match both halves using a
+  device preset or an estimate based on your screens.
+
+  If the widths still look uneven, go to **Options → SCREEN → PRESET**.
+  You can choose the AYN Thor, Retroid Pocket Duo or Duo Lite, Anbernic
+  RG DDS or RG DS, or AYANEO Pocket DS. Choose **MANUAL** to fine-tune
+  either half and the hinge gap.
+
+  I only have a Duo Lite to test on, so please report any issues and let
+  me know which device you’re using!
+* **Android audio** keeps low latency on by default. If sound cuts out after
+  launch, as reported on certain devices, try turning LOW LATENCY off in
+  Options → SOUND. You can switch back without restarting the game.
+
 ## 0.5.0
 
 The Performance, RetroAchievements and Android Handheld Update.

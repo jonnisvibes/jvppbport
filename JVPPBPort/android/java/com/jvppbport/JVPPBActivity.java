@@ -319,7 +319,8 @@ public class JVPPBActivity extends SDLActivity {
     private boolean mSecondWanted, mStarted;
 
     // (w, h: 0 when the second screen is gone. The dpi are real ones, 0 if unknown.)
-    private static native void nativeSecondArea(int w, int h, float mainDpi, float secondDpi);
+    private static native void nativeSecondArea(int w, int h, float mainDpi, float secondDpi,
+                                                int mainW, int mainH, String model);
     private static native void nativeSecondSurface(Surface surface);
     private static native void nativeSecondTouch(int what, int id, float x, float y);
 
@@ -375,13 +376,14 @@ public class JVPPBActivity extends SDLActivity {
 
     private void sendSecondArea() {
         if (mSecondDisplay == null) {
-            nativeSecondArea(0, 0, 0, 0);
+            nativeSecondArea(0, 0, 0, 0, 0, 0, null);
             return;
         }
         DisplayMetrics main = new DisplayMetrics(), second = new DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(main);
         mSecondDisplay.getRealMetrics(second);
-        nativeSecondArea(second.widthPixels, second.heightPixels, realDpi(main), realDpi(second));
+        nativeSecondArea(second.widthPixels, second.heightPixels, realDpi(main), realDpi(second),
+                main.widthPixels, main.heightPixels, android.os.Build.MODEL);
     }
 
     // Called on the game's thread: DUAL SCREEN was turned on or off.
@@ -410,7 +412,7 @@ public class JVPPBActivity extends SDLActivity {
             Log.w(TAG, "can't use the second screen: " + e);
             mSecond = null;
             mSecondDisplay = null;
-            nativeSecondArea(0, 0, 0, 0);
+            nativeSecondArea(0, 0, 0, 0, 0, 0, null);
         }
     }
 

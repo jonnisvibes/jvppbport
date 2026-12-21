@@ -8,6 +8,7 @@
 //       MUSIC   < slider >   the music's level, 0 (off) to 10 (audio.c)
 //       EFFECTS < slider >   everything else's: sound effects, cries
 //                            (both take effect at once, kept in the .ini)
+//       LOW LATENCY < ON / OFF >   Android audio stream request
 //   page CONTROLS
 //     box PINBALL KEYS (in place of BUTTON CONFIG's TYPE A-D and EDIT: one set
 //     of keys, each action free to change)
@@ -30,12 +31,16 @@
 //                                        across both, or the score on it (view.c)
 //       SWAP        < OFF / ON >         the two screens' places changed over
 //       ROTATION    < PORTRAIT / LANDSCAPE >  (Android, android.c)
+//       PRESET      AUTO, fixed handheld or MANUAL. DETECTED shows AUTO's choice.
+//       BASE        MANUAL starts from the last confirmed choice.
+//       TOP SIZE, BOTTOM SIZE    70% ... 100% of each half in MANUAL
+//       RESET TO BASE    reset both sizes and the hinge in MANUAL
 //       HINGE GAP   < OFF / 8 ... 48 >   SPLIT: table lines hidden behind the hinge
 //       FULLSCREEN  < OFF / ON >         borderless fullscreen, as Alt+Enter or
 //                                        F11 (platform.c; not on touch screens)
 //       TATE MODE   < OFF / ON / REVERSE >   the picture turned for a monitor on
 //                                        its side (platform.c; not on touch screens)
-//       FILTER      < OFF / LCD / GBA >  the LCD filter (lcd.c)
+//       FILTER      < OFF / LCD / GBA / SHARP >  the LCD filter (lcd.c)
 //       SCALE       < FILL / SNAP FILL / 1X / 2X ... >  the picture's scale (platform.c, touch.c)
 //       BONUS STAGE < ORIGINAL / FULL >  the GBA's moving window or the whole stage (layouts.c)
 //       (a note under them: filters look best at whole-number scales)
@@ -73,9 +78,9 @@
 
 #define PANEL_TOP 64                          // BUTTON CONFIG's box's top line
 #define MAX_BOXES 6
-#define SCREEN_NOTE "FILTERS LOOK BEST AT 'SNAP FILL' OR 2X+"
+#define SCREEN_NOTE "LCD/GBA LOOK BEST AT 'SNAP FILL' OR 2X+"
 
-static const char *const sFilterNames[PORT_LCD_COUNT] = {"OFF", "LCD", "GBA"};
+static const char *const sFilterNames[PORT_LCD_COUNT] = {"OFF", "LCD", "GBA", "SHARP"};
 
 // Lines per row: 11 on PC, where all the boxes have to fit the 448-line
 // canvas; roomy on touch screens, for fingers (the screen then scrolls, ppu.c).
@@ -102,7 +107,8 @@ int PortPcMenus(void)
 // SCREEN's rows, those that make sense here, in this order.
 enum
 {
-    SCREEN_VIEW, SCREEN_DUAL, SCREEN_SWAP, SCREEN_GAP, SCREEN_ROTATION, SCREEN_FULLSCREEN, SCREEN_TATE, SCREEN_FILTER, SCREEN_BOTH, SCREEN_SCALE,
+    SCREEN_VIEW, SCREEN_DUAL, SCREEN_PRESET, SCREEN_BASE, SCREEN_SWAP,
+    SCREEN_GAP, SCREEN_TOP, SCREEN_BOTTOM, SCREEN_RESET, SCREEN_ROTATION, SCREEN_FULLSCREEN, SCREEN_TATE, SCREEN_FILTER, SCREEN_BOTH, SCREEN_SCALE,
     SCREEN_BONUS, SCREEN_CONFIRM, SCREEN_ITEMS
 };
 
@@ -113,8 +119,13 @@ static int ScreenItemShown(int item)
     case SCREEN_VIEW:
         return !PortTouchEnabled() || PortViewMatters();
     case SCREEN_DUAL:
+    case SCREEN_PRESET:
     case SCREEN_SWAP:
     case SCREEN_GAP:
+    case SCREEN_TOP:
+    case SCREEN_BOTTOM:
+    case SCREEN_BASE:
+    case SCREEN_RESET:
     case SCREEN_BOTH:
         return PortSecondScreen();
     case SCREEN_ROTATION:
@@ -155,10 +166,10 @@ int PortMenuKeyRows(void)
     return 1 + PortMenuKeyCount() + 1;  // the tabs, the actions, DEFAULTS
 }
 
-// SOUND's two rows, MUSIC and EFFECTS (not with JVPPBPORT_GBAVIEW).
+// SOUND's volume sliders and Android audio mode (not with JVPPBPORT_GBAVIEW).
 static int SoundRows(void)
 {
-    return gPortStaticView ? 2 : 0;
+    return gPortStaticView ? 2 + PortTouchEnabled() : 0;
 }
 
 // E-READER's one row (not with JVPPBPORT_GBAVIEW).
@@ -437,7 +448,7 @@ int PortOptionsRowHasArrows(int row)
 {
     int i, kind = RowKind(row, &i);
 
-    return (kind == BOX_SCREEN && ScreenItem(i) != SCREEN_CONFIRM) || (kind == BOX_PINBALL && i == TOUCH_ROW)
+    return (kind == BOX_SCREEN && ScreenItem(i) != SCREEN_CONFIRM && ScreenItem(i) != SCREEN_RESET) || (kind == BOX_PINBALL && i == TOUCH_ROW)
         || kind == BOX_SOUND || (kind == BOX_RETRO && PortRetroRowValue(i));
 }
 
@@ -447,7 +458,7 @@ int PortOptionsRowSlider(int row)
 {
     int i, kind = RowKind(row, &i);
 
-    if (kind != BOX_SOUND)
+    if (kind != BOX_SOUND || i >= 2)
         return -1;
     return i == 0 ? PortMusicVolume() : PortEffectsVolume();
 }
@@ -462,7 +473,11 @@ int PortOptionsRowKeysX(int row)
 
 // SCREEN's rows show what's being chosen; it's put to use by CONFIRM CHANGES
 // (or SAVE on leaving).
-static struct { int view, dual, swap, gap, rotation, fullscreen, tate, filter, both, scale, bonus; } sPending;
+static struct
+{
+    int view, dual, preset, swap, rotation, fullscreen, tate, filter, both, scale, bonus;
+    struct PortCalibration manual;
+} sPending;
 static int sEdited;
 
 static void PendingRead(void)
@@ -471,8 +486,9 @@ static void PendingRead(void)
         return;
     sPending.view = PortViewMode();
     sPending.dual = PortDualChoice();
+    sPending.preset = PortSplitPreset();
     sPending.swap = PortSwapScreens();
-    sPending.gap = PortHingeGap();
+    sPending.manual = PortCalibration();
     sPending.rotation = PortRotation();
     sPending.fullscreen = PortFullscreen();
     sPending.tate = PortTate();
@@ -488,6 +504,18 @@ static int SplitChosen(void)
     return PortSecondScreen() && sPending.dual == PORT_DUAL_SPLIT;
 }
 
+static int ManualChosen(void)
+{
+    return sPending.preset == PORT_MANUAL;
+}
+
+static int CalibrationEdited(void)
+{
+    struct PortCalibration saved = PortCalibration();
+    return sPending.manual.base != saved.base || sPending.manual.top != saved.top
+        || sPending.manual.bottom != saved.bottom || sPending.manual.gap != saved.gap;
+}
+
 static int PictureEdited(void)
 {
     return sPending.fullscreen != PortFullscreen() || sPending.tate != PortTate()
@@ -498,7 +526,8 @@ static int PictureEdited(void)
 static int OtherEdited(void)
 {
     return sPending.view != PortViewMode() || sPending.dual != PortDualChoice() || sPending.swap != PortSwapScreens()
-        || sPending.gap != PortHingeGap() || sPending.both != PortLcdBoth() || sPending.bonus != PortBonusFullChoice();
+        || sPending.preset != PortSplitPreset()
+        || CalibrationEdited() || sPending.both != PortLcdBoth() || sPending.bonus != PortBonusFullChoice();
 }
 
 int PortOptionsEdited(void)
@@ -526,10 +555,10 @@ int PortOptionsApply(int leaveOnKeep)
         PortSetViewMode(sPending.view);
     if (sPending.dual != PortDualChoice())
         PortSetDualMode(sPending.dual);
+    if (sPending.preset != PortSplitPreset() || CalibrationEdited())
+        PortSetSplitPreset(sPending.preset, sPending.manual);
     if (sPending.swap != PortSwapScreens())
         PortSetSwapScreens(sPending.swap);
-    if (sPending.gap != PortHingeGap())
-        PortSetHingeGap(sPending.gap);
     if (sPending.both != PortLcdBoth())
         PortSetLcdBoth(sPending.both);
     if (sPending.rotation != PortRotation())
@@ -558,7 +587,7 @@ const char *PortOptionsRowLabel(int row)
     if (kind == BOX_EREADER)
         return PortEReaderExclusivesShared() ? "LOCK E-READER EXCLUSIVES" : "UNLOCK E-READER EXCLUSIVES";
     if (kind == BOX_SOUND)
-        return i == 0 ? "MUSIC" : "EFFECTS";
+        return i == 0 ? "MUSIC" : i == 1 ? "EFFECTS" : "LOW LATENCY";
     if (kind == BOX_RETRO)
         return PortRetroRowLabel(i);
     if (kind == BOX_TABS)
@@ -569,10 +598,21 @@ const char *PortOptionsRowLabel(int row)
         return "VIEW";
     case SCREEN_DUAL:
         return "DUAL SCREEN";
+    case SCREEN_PRESET:
+        return "PRESET";
     case SCREEN_SWAP:
         return "SWAP";
     case SCREEN_GAP:
         return "HINGE GAP";
+    case SCREEN_TOP:
+        return "TOP SIZE";
+    case SCREEN_BOTTOM:
+        return "BOTTOM SIZE";
+    case SCREEN_BASE:
+        PendingRead();
+        return sPending.preset == PORT_AUTO ? "DETECTED" : "BASE";
+    case SCREEN_RESET:
+        return "RESET TO BASE";
     case SCREEN_ROTATION:
         return "ROTATION";
     case SCREEN_FULLSCREEN:
@@ -609,6 +649,8 @@ const char *PortOptionsRowValue(int row)
         }
         return "OFF";
     }
+    if (kind == BOX_SOUND && i == 2)
+        return PortLowLatency() ? "ON" : "OFF";
     if (kind == BOX_SOUND)
     {
         int level = PortOptionsRowSlider(row);
@@ -636,11 +678,29 @@ const char *PortOptionsRowValue(int row)
         return sPending.view == PORT_VIEW_CAMERA ? "CAMERA" : "WHOLE";
     case SCREEN_DUAL:
         return sPending.dual == PORT_DUAL_SPLIT ? "SPLIT" : sPending.dual == PORT_DUAL_SCORE ? "SCORE" : "OFF";
+    case SCREEN_PRESET:
+        return PortPresetName(sPending.preset);
     case SCREEN_SWAP:
         return sPending.swap ? "ON" : "OFF";
-    case SCREEN_GAP:
-        snprintf(text, sizeof(text), sPending.gap ? "%d" : "OFF", sPending.gap);
+    case SCREEN_BASE:
+        if (sPending.preset == PORT_AUTO)
+            return PortAutoName();
+        return PortPresetName(ManualChosen() ? sPending.manual.base : sPending.preset);
+    case SCREEN_RESET:
+        return "";
+    case SCREEN_TOP:
+    case SCREEN_BOTTOM:
+    {
+        int size = ScreenItem(i) == SCREEN_TOP ? sPending.manual.top : sPending.manual.bottom;
+        snprintf(text, sizeof(text), "%d%%", ManualChosen() ? size : 100);
         return text;
+    }
+    case SCREEN_GAP:
+    {
+        int gap = ManualChosen() ? sPending.manual.gap : PORT_DEFAULT_GAP;
+        snprintf(text, sizeof(text), gap ? "%d" : "OFF", gap);
+        return text;
+    }
     case SCREEN_ROTATION:
         return sPending.rotation == PORT_ROTATION_LANDSCAPE ? "LANDSCAPE" : "PORTRAIT";
     case SCREEN_FULLSCREEN:
@@ -687,6 +747,11 @@ int PortOptionsRowChange(int row, int dir)
         while (at < 3 && order[at] != PortTouchControls())
             at++;
         PortSetTouchControls(order[(at + (dir < 0 ? 3 : 1)) % 4]);
+        return 1;
+    }
+    if (kind == BOX_SOUND && i == 2)
+    {
+        PortToggleLowLatency();
         return 1;
     }
     if (kind == BOX_SOUND)
@@ -740,6 +805,8 @@ int PortOptionsRowChange(int row, int dir)
         return 1;
     }
     PendingRead();
+    if (ScreenItem(i) == SCREEN_RESET && dir != 0)
+        return 0;
     if (dir == 0)
         dir = 1;
     switch (ScreenItem(i))
@@ -750,16 +817,43 @@ int PortOptionsRowChange(int row, int dir)
     case SCREEN_DUAL:
         sPending.dual = (sPending.dual + dir + PORT_DUAL_COUNT) % PORT_DUAL_COUNT;
         break;
+    case SCREEN_PRESET:
+        if (!SplitChosen())
+            return 0;
+        count = PortPresetCount();
+        sPending.preset = (sPending.preset + dir + count) % count;
+        break;
     case SCREEN_SWAP:
         sPending.swap = !sPending.swap;
         break;
-    case SCREEN_GAP:
-        if (sPending.dual != PORT_DUAL_SPLIT)
+    case SCREEN_BASE:
+        if (!SplitChosen() || !ManualChosen())
             return 0;
-        value = (sPending.gap / PORT_GAP_STEP + dir) * PORT_GAP_STEP;
+        sPending.manual.base = (sPending.manual.base + dir + PORT_MANUAL) % PORT_MANUAL;
+        break;
+    case SCREEN_RESET:
+        if (!SplitChosen() || !ManualChosen())
+            return 0;
+        sPending.manual.top = sPending.manual.bottom = 100;
+        sPending.manual.gap = PORT_DEFAULT_GAP;
+        break;
+    case SCREEN_TOP:
+    case SCREEN_BOTTOM:
+    {
+        int *size = ScreenItem(i) == SCREEN_TOP ? &sPending.manual.top : &sPending.manual.bottom;
+        value = *size + dir;
+        if (!SplitChosen() || !ManualChosen() || value < PORT_TOP_MIN || value > 100)
+            return 0;
+        *size = value;
+        break;
+    }
+    case SCREEN_GAP:
+        if (!SplitChosen() || !ManualChosen())
+            return 0;
+        value = (sPending.manual.gap / PORT_GAP_STEP + dir) * PORT_GAP_STEP;
         if (value < 0 || value > PORT_GAP_MAX)
             return 0;
-        sPending.gap = value;
+        sPending.manual.gap = value;
         break;
     case SCREEN_ROTATION:
         sPending.rotation = sPending.rotation == PORT_ROTATION_PORTRAIT ? PORT_ROTATION_LANDSCAPE : PORT_ROTATION_PORTRAIT;
@@ -822,10 +916,18 @@ int PortOptionsRowEdited(int row)
         return sPending.view != PortViewMode();
     case SCREEN_DUAL:
         return sPending.dual != PortDualChoice();
+    case SCREEN_PRESET:
+        return sPending.preset != PortSplitPreset();
     case SCREEN_SWAP:
         return sPending.swap != PortSwapScreens();
+    case SCREEN_BASE:
+        return ManualChosen() && sPending.manual.base != PortCalibration().base;
+    case SCREEN_TOP:
+        return ManualChosen() && sPending.manual.top != PortCalibration().top;
+    case SCREEN_BOTTOM:
+        return ManualChosen() && sPending.manual.bottom != PortCalibration().bottom;
     case SCREEN_GAP:
-        return sPending.gap != PortHingeGap();
+        return ManualChosen() && sPending.manual.gap != PortCalibration().gap;
     case SCREEN_ROTATION:
         return sPending.rotation != PortRotation();
     case SCREEN_FULLSCREEN:
@@ -853,10 +955,10 @@ int PortOptionsRowDim(int row)
 
     if (kind == BOX_SCREEN && ScreenItem(i) == SCREEN_BONUS)
         return PortRetroOn();
-    if (kind == BOX_SCREEN && ScreenItem(i) == SCREEN_GAP)
+    if (kind == BOX_SCREEN && ScreenItem(i) >= SCREEN_PRESET && ScreenItem(i) <= SCREEN_RESET && ScreenItem(i) != SCREEN_SWAP)
     {
         PendingRead();
-        return sPending.dual != PORT_DUAL_SPLIT;
+        return !SplitChosen() || (ScreenItem(i) != SCREEN_PRESET && !ManualChosen());
     }
     if (kind == BOX_SCREEN && ScreenItem(i) == SCREEN_BOTH)
     {
